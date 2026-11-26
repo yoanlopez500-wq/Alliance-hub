@@ -25,4 +25,5 @@ export const IMAGE_KINDS = {
   logo: 512,
   banner: 1600,
   announcement: 1200,
+  match: 1200,
 } as const;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { publicDb, getSessionToken } from '../../lib/api';
+import { publicDb, getSessionToken, serverApi } from '../../lib/api';
+import { compressImage, IMAGE_KINDS } from '../../lib/image';
 import { usePlayerSession } from '../../lib/playerSession';
 import { useMatchTypes, type MatchType } from '../../lib/matchTypes';
 import { colors, styles } from '../../theme';
@@ -23,6 +24,21 @@ export default function CreateMatchRequestPage() {
   const [maxPlayers, setMaxPlayers] = useState(10);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Imagen de portada (opcional, propia: se sube comprimida a WebP).
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  async function uploadImage(file: File) {
+    setUploadingImage(true);
+    try {
+      const dataBase64 = await compressImage(file, IMAGE_KINDS.match);
+      const res = await serverApi.post('/matches/images', { dataBase64 });
+      setImageUrl((res as { url: string }).url);
+    } catch (err: any) {
+      setError('✖ Error subiendo imagen: ' + (err.message || 'desconocido'));
+    } finally {
+      setUploadingImage(false);
+    }
+  }
   const [done, setDone] = useState(false);
   const [mine, setMine] = useState<any[]>([]);
 
@@ -50,6 +66,7 @@ export default function CreateMatchRequestPage() {
         p_description: description.trim() || null,
         p_match_type: matchType,
         p_max_players: maxPlayers,
+        p_image_url: imageUrl,
       });
       if (rpcErr) throw rpcErr;
       setDone(true);
@@ -120,6 +137,20 @@ export default function CreateMatchRequestPage() {
                   style={{ ...styles.input, width: '100%', marginTop: 4 }} />
               </label>
             </div>
+            <label style={{ display: 'block', marginBottom: 14 }}>
+              <span style={{ color: colors.muted, fontSize: 13 }}>Imagen de portada (opcional)</span>
+              {imageUrl && <img src={imageUrl} alt="Portada" style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginTop: 4, marginBottom: 6 }} />}
+              <input type="file" accept="image/*" disabled={uploadingImage}
+                style={{ ...styles.input, width: '100%', marginTop: 4 }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  await uploadImage(f);
+                  e.target.value = '';
+                }} />
+              {imageUrl && <button type="button" onClick={() => setImageUrl(null)} style={{ background: 'none', border: 'none', color: colors.muted, cursor: 'pointer', fontSize: 12, padding: 0 }}>Quitar imagen</button>}
+              <span style={{ display: 'block', color: colors.muted, fontSize: 11, marginTop: 2 }}>Se sube comprimida a WebP, como los logos y banners.</span>
+            </label>
             {error && <p style={{ color: colors.danger, marginTop: 12 }}>{error}</p>}
             <div style={{ marginTop: 20, display: 'flex', gap: 10 }}>
               <Button type="submit" disabled={submitting || pendingMine.length > 0}>

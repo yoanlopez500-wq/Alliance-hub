@@ -194,6 +194,25 @@ async function request(method: string, path: string, body?: unknown): Promise<an
     }
   }
 
+  /* ---- imagen de portada de partida (WebP en public-assets) ---- */
+  // Las partidas propias se suben comprimidas a WebP, igual que logo/banner
+  // de alianza. Las del Batallon llegan como URL externa (events.image) y
+  // NO pasan por aqui: se muestran tal cual en la tarjeta.
+  if (path === '/matches/images' && method === 'POST') {
+    await meOrThrow();
+    const { dataBase64 } = body as { dataBase64?: string };
+    if (!dataBase64) throw new ApiError(400, 'dataBase64 es obligatorio');
+    const storagePath = `match-images/${Date.now()}.webp`;
+    const bin = atob(dataBase64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const { error } = await db.storage.from('public-assets')
+      .upload(storagePath, arr, { contentType: 'image/webp', upsert: true });
+    if (error) throw new ApiError(500, error.message);
+    const { data } = db.storage.from('public-assets').getPublicUrl(storagePath);
+    return { url: data.publicUrl };
+  }
+
   /* ---- invitaciones ---- */
   if (path === '/invitations' && method === 'POST') {
     await requireManagedAlliance();

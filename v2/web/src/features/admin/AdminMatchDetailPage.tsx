@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { publicDb, serverApi } from '../../lib/api';
+import { compressImage, IMAGE_KINDS } from '../../lib/image';
 import { fetchKdRows, fetchGameRoster, fetchGameStartDate, ApiImportRateLimited, apiImportRemaining, markApiImport } from '../../lib/apiImport';
 import AdminGate from '../../components/AdminGate';
 import { useAdmin, loadAlliances, allianceById, badge, isSuperadminRole, isStaffRole, type Alliance } from '../../lib/admin';
@@ -20,7 +21,7 @@ import { ResponsiblesManager } from '../match/MatchResponsibles';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; category: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean };
+type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; category: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; image_url: string | null };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -71,6 +72,11 @@ function MatchDetail() {
   const [resultSort, setResultSort] = useState(() => localStorage.getItem(SORT_KEY) || 'kd');
   const [notFound, setNotFound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Imagen de portada de la partida (propia: se sube comprimida a WebP,
+  // como logo/banner de alianza; la del Batallon es URL externa y no pasa por aqui).
+  const [newImageUrl, setNewImageUrl] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   // modals
   const [editMatch, setEditMatch] = useState<Match | null>(null);
@@ -132,6 +138,21 @@ function MatchDetail() {
   const canEditRegs = staff || isLeaderOfMatch || (isOfficerOfMatch && isInternal);
 
   const say = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3000); };
+
+  // Sube la imagen de portada comprimida a WebP (1200px, como anuncios).
+  async function uploadMatchImage(file: File): Promise<string | null> {
+    setUploadingImage(true);
+    try {
+      const dataBase64 = await compressImage(file, IMAGE_KINDS.match);
+      const res = await serverApi.post('/matches/images', { dataBase64 });
+      return (res as { url: string }).url;
+    } catch (err: any) {
+      say('Error subiendo imagen: ' + (err.message || 'desconocido'));
+      return null;
+    } finally {
+      setUploadingImage(false);
+    }
+  }
 
   const loadRegistrations = useCallback(async () => {
     if (!matchId) return;
@@ -303,6 +324,7 @@ function MatchDetail() {
       category: String(fd.get('category') || 'alliance_hub'),
       max_players: parseInt(String(fd.get('max_players') || '')) || null,
       description: String(fd.get('description') || '').trim() || null,
+      image_url: newImageUrl,
       use_global_rules: fd.get('use_global_rules') === 'on',
       use_teams: fd.get('use_teams') === 'on',
       rules_alliance_id: String(fd.get('rules_alliance_id') || '') || null,
@@ -335,6 +357,7 @@ function MatchDetail() {
     if (!editMatch) return;
     const { error } = await publicDb.from('matches').update({
       name: editMatch.name, game_id: editMatch.game_id, password: editMatch.password,
+      image_url: editMatch.image_url,
       match_type: editMatch.match_type, category: editMatch.category ?? 'alliance_hub',
       max_players: editMatch.max_players,
       description: editMatch.description, alliance_id: editMatch.alliance_id,
@@ -600,6 +623,18 @@ function MatchDetail() {
           <Input name="max_players" type="number" style={styles.input} />
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
           <TextArea name="description" rows={2} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>Imagen de portada (opcional)</label>
+          {newImageUrl && <img src={newImageUrl} alt="Portada" style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }} />}
+          <input type="file" accept="image/*" disabled={uploadingImage} style={styles.input}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const url = await uploadMatchImage(f);
+              if (url) setNewImageUrl(url);
+              e.target.value = '';
+            }} />
+          {newImageUrl && <Button type="button" variant="ghost" onClick={() => setNewImageUrl(null)}>Quitar imagen</Button>}
+          <p style={{ fontSize: 11, color: colors.muted, margin: '2px 0 8px' }}>Se sube comprimida a WebP, como los logos y banners.</p>
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Reglas de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
@@ -875,6 +910,18 @@ function MatchDetail() {
           </Select>
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
           <TextArea rows={2} value={editMatch.description || ''} onChange={(e) => setEditMatch({ ...editMatch, description: e.target.value })} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>Imagen de portada (opcional)</label>
+          {editMatch.image_url && <img src={editMatch.image_url} alt="Portada" style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }} />}
+          <input type="file" accept="image/*" disabled={uploadingImage} style={styles.input}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              const url = await uploadMatchImage(f);
+              if (url) setEditMatch({ ...editMatch, image_url: url });
+              e.target.value = '';
+            }} />
+          {editMatch.image_url && <Button type="button" variant="ghost" onClick={() => setEditMatch({ ...editMatch, image_url: null })}>Quitar imagen</Button>}
+          <p style={{ fontSize: 11, color: colors.muted, margin: '2px 0 8px' }}>Se sube comprimida a WebP, como los logos y banners.</p>
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Reglas de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
