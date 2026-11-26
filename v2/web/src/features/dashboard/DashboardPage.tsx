@@ -13,7 +13,8 @@ import PushToggle from '../../components/PushToggle';
 
 type Match = {
   id: string; name: string; status: string; match_type: string | null;
-  category: string | null; alliance_id: string | null; max_players: number | null;
+  category: string | null; image_url?: string | null;
+  alliance_id: string | null; max_players: number | null;
   created_at: string; _fromAlliance?: boolean;
 };
 type MatchRequest = {
@@ -74,6 +75,26 @@ export default function DashboardPage() {
         }
       } catch { /* fallo silencioso: solo publicas, como el v1 */ }
     }
+    // Imagen de portada (opcional): la columna image_url la añade la
+    // migracion del Batallon (en `matches` y/o `public_matches_view`).
+    // Si aun no existe en ningun sitio, se ignora en silencio y el
+    // listado sigue funcionando sin imagenes.
+    try {
+      const ids = matches.map((m) => m.id);
+      if (ids.length > 0) {
+        let imgs: { id: string; image_url: string | null }[] | null = null;
+        try {
+          const r = await publicDb.from('public_matches_view').select('id, image_url').in('id', ids);
+          if (!r.error) imgs = r.data as { id: string; image_url: string | null }[];
+          else throw r.error;
+        } catch {
+          const r2 = await publicDb.from('matches').select('id, image_url').in('id', ids);
+          if (!r2.error) imgs = r2.data as { id: string; image_url: string | null }[];
+        }
+        const byId = new Map((imgs ?? []).map((r) => [r.id, r.image_url]));
+        matches.forEach((m) => { m.image_url = byId.get(m.id) ?? null; });
+      }
+    } catch { /* sin columna image_url todavia: sin imagenes */ }
     return { matches, alliances: (als as Alliance[]) ?? [], requests: (req as MatchRequest[]) ?? [] };
   }, [session?.playerId]);
 
@@ -120,6 +141,11 @@ export default function DashboardPage() {
                 display: 'block', borderRadius: 12, padding: 16, textDecoration: 'none',
                 background: colors.cardAlt, border: `1px solid ${colors.border}`,
               }}>
+                {m.image_url && (
+                  <img src={m.image_url} alt="" loading="lazy"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                    style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginBottom: 12, display: 'block' }} />
+                )}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                   <span style={badgeStyle(st.bg, st.color)}>{STATUS_LABELS[m.status] ?? m.status}</span>
                   <MatchTypeBadge typeId={m.match_type} />

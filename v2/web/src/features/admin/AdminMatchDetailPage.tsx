@@ -20,7 +20,7 @@ import { ResponsiblesManager } from '../match/MatchResponsibles';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean };
+type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; category: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -299,6 +299,8 @@ function MatchDetail() {
       password: String(fd.get('password') || '').trim() || null,
       alliance_id: String(fd.get('alliance_id') || '') || null,
       match_type: String(fd.get('match_type') || 'internal'),
+      // Categoria: por defecto Alliance Hub; el staff puede marcar Batallon.
+      category: String(fd.get('category') || 'alliance_hub'),
       max_players: parseInt(String(fd.get('max_players') || '')) || null,
       description: String(fd.get('description') || '').trim() || null,
       use_global_rules: fd.get('use_global_rules') === 'on',
@@ -333,7 +335,8 @@ function MatchDetail() {
     if (!editMatch) return;
     const { error } = await publicDb.from('matches').update({
       name: editMatch.name, game_id: editMatch.game_id, password: editMatch.password,
-      match_type: editMatch.match_type, max_players: editMatch.max_players,
+      match_type: editMatch.match_type, category: editMatch.category ?? 'alliance_hub',
+      max_players: editMatch.max_players,
       description: editMatch.description, alliance_id: editMatch.alliance_id,
       is_official: editMatch.is_official,
       use_global_rules: editMatch.use_global_rules,
@@ -584,6 +587,15 @@ function MatchDetail() {
           <Select name="match_type" defaultValue="internal" style={styles.input}>
             {matchTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </Select>
+          {staff && (
+            <>
+              <label style={{ fontSize: 12, color: colors.muted }}>Categoria</label>
+              <Select name="category" defaultValue="alliance_hub" style={styles.input}>
+                <option value="alliance_hub">Alliance Hub</option>
+                <option value="batallon">Batallon</option>
+              </Select>
+            </>
+          )}
           <label style={{ fontSize: 12, color: colors.muted }}>Max jugadores</label>
           <Input name="max_players" type="number" style={styles.input} />
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
@@ -835,6 +847,11 @@ function MatchDetail() {
               <label style={{ fontSize: 12, color: colors.muted }}>Tipo</label>
               <Select value={editMatch.match_type || 'internal'} onChange={(e) => setEditMatch({ ...editMatch, match_type: e.target.value })} style={styles.input}>
                 {matchTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </Select>
+              <label style={{ fontSize: 12, color: colors.muted }}>Categoria</label>
+              <Select value={editMatch.category ?? 'alliance_hub'} onChange={(e) => setEditMatch({ ...editMatch, category: e.target.value })} style={styles.input}>
+                <option value="alliance_hub">Alliance Hub</option>
+                <option value="batallon">Batallon</option>
               </Select>
               {/* Solo staff: marca de arbitraje oficial (entra al ranking oficial). */}
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>

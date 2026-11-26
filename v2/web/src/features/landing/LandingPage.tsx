@@ -37,6 +37,7 @@ export default function LandingPage() {
   const role = useVisibilityRole();
   const { session: playerSession } = usePlayerSession();
   const [stats, setStats] = useState<Stat | null>(null);
+  const [openMatches, setOpenMatches] = useState<number | null>(null);
   const [rules, setRules] = useState<any[] | null>(null);
   const [allSections, setAllSections] = useState<Record<number, any>>({});
   const [showPrec, setShowPrec] = useState(false);
@@ -45,14 +46,17 @@ export default function LandingPage() {
   useEffect(() => {
     (async () => {
       try {
-        const [p, a, m, k] = await Promise.all([
+        const [p, a, m, k, o] = await Promise.all([
           publicDb.from('players').select('*', { count: 'exact', head: true }),
           publicDb.from('alliances').select('*', { count: 'exact', head: true }),
           publicDb.from('public_matches_view').select('*', { count: 'exact', head: true }),
           publicDb.from('match_results').select('kills'),
+          // Partidas sin iniciar (mismo view que las stats): solo el conteo.
+          publicDb.from('public_matches_view').select('*', { count: 'exact', head: true }).eq('status', 'open'),
         ]);
         let totalKills = 0;
         (k.data || []).forEach((r: any) => { totalKills += r.kills || 0; });
+        setOpenMatches(o.count || 0);
         setStats({
           matches: m.count || 0,
           players: p.count || 0,
@@ -127,6 +131,27 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* AVISO: partidas sin iniciar (solo se muestra si hay alguna) */}
+      {(openMatches ?? 0) > 0 && (
+        <div style={{ padding: '16px 16px 0' }}>
+          <div style={{ maxWidth: 960, margin: '0 auto' }}>
+            <Link to="/partidas" style={{
+              display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+              background: `linear-gradient(135deg, ${colors.accent}22, ${colors.success}18)`,
+              border: `1px solid ${colors.accent}55`, borderRadius: 12,
+              padding: '10px 14px', fontSize: 13, textDecoration: 'none', color: colors.text,
+            }}>
+              <span style={{ fontSize: 18 }}>🎮</span>
+              <span style={{ flex: 1, minWidth: 200 }}>
+                <strong>Hay {openMatches} partida{openMatches === 1 ? '' : 's'} sin iniciar</strong>
+                {' '}— inscríbete antes de que empiecen.
+              </span>
+              <span style={{ fontWeight: 800, color: colors.accent }}>Ver partidas →</span>
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* STATS + FEATURES */}
       <section style={{ padding: '56px 16px', background: colors.card, borderTop: `1px solid ${colors.border}` }}>
