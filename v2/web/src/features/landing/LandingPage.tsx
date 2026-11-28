@@ -204,6 +204,23 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* APOYA EL PROYECTO: recordatorio del codigo BATALLON en la tienda oficial */}
+      <section style={{ padding: '40px 16px 0', textAlign: 'center' }}>
+        <Reveal>
+          <div style={{ ...styles.card, maxWidth: 640, margin: '0 auto', padding: '28px 24px', border: '1px solid rgba(255,213,79,0.35)', background: 'rgba(255,213,79,0.06)' }}>
+            <div style={{ fontSize: 44, marginBottom: 10 }}>💛</div>
+            <h2 style={{ fontSize: 20, fontWeight: 700, color: colors.text, margin: '0 0 6px' }}>Apoya estos proyectos</h2>
+            <p style={{ color: colors.muted, margin: '0 0 16px', fontSize: 14 }}>
+              Al comprar oro en la tienda oficial de Supremacy 1914, introduce el codigo <strong style={{ color: colors.warning }}>BATALLON</strong>.
+              Asi apoyas directamente AllianceHub y el torneo Batallon Supremacy, sin coste extra para ti.
+            </p>
+            <a href="https://www.supremacy1914.com" target="_blank" rel="noopener noreferrer" style={{ ...heroBtn, background: colors.accentGradient, color: '#fff', fontSize: 13, padding: '10px 20px' }}>
+              Tienda oficial de Supremacy 1914 →
+            </a>
+          </div>
+        </Reveal>
+      </section>
+
       {/* CREADORES */}
       <section style={{ padding: '40px 16px 0', textAlign: 'center' }}>
         <Reveal>
@@ -305,6 +322,7 @@ export default function LandingPage() {
           <div style={{ fontSize: 11, color: colors.muted, maxWidth: 480, lineHeight: 1.6 }}>
             <p style={{ margin: '0 0 4px' }}>© 2026 Alliance Hub. Proyecto comunitario e independiente, hecho por jugadores.</p>
             <p style={{ margin: '0 0 4px' }}>No forma parte de, ni esta afiliado, patrocinado o respaldado por <strong>Bytro Labs GmbH</strong> ni <strong>Stillfront Group AB</strong>. Supremacy 1914 es marca de sus respectivos titulares.</p>
+            <p style={{ margin: '0 0 4px' }}>💛 Apoya estos proyectos con el codigo <strong>BATALLON</strong> en la tienda oficial de Supremacy 1914.</p>
             <p style={{ margin: 0 }}>No usamos ninguna API ni dato interno del juego: las estadisticas deportivas se calculan con herramientas externas de terceros y datos aportados por la comunidad, respetando el EULA de Supremacy 1914. <Link to="/aviso-legal" style={{ color: colors.muted, textDecoration: 'underline' }}>Aviso legal</Link></p>
           </div>
         </div>
