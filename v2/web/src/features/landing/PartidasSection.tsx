@@ -1,0 +1,164 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { publicDb } from '../../lib/api';
+import { colors, styles } from '../../theme';
+import { STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
+import Reveal from '../../components/Reveal';
+
+// Seccion "Partidas" alta del landing: el nucleo de AllianceHub a la vista,
+// encima de las estadisticas. Dos fuentes:
+// - Partidas de AllianceHub: public_matches_view (abiertas primero, luego
+//   en curso; nunca finalizadas ni borradores).
+// - Partidas del torneo aliado Batallon Supremacy: external_games
+//   (publicadas via la edge function partner-game-sync; el game_id NUNCA
+//   esta en esta tabla: vive en external_game_data, sin acceso anon).
+// Si no hay nada visible, la seccion no se renderiza.
+
+interface Match {
+  id: string;
+  name: string;
+  status: string;
+  match_type: string | null;
+  category: string | null;
+  alliance_id: string | null;
+  max_players: number | null;
+  created_at: string;
+}
+
+interface Alliance { id: string; name: string; tag: string }
+
+interface ExternalGame {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  rules: string[];
+  image_url: string;
+  contact_url: string;
+  start_date: string | null;
+  end_date: string | null;
+}
+
+const STATUS_ORDER: Record<string, number> = { open: 0, in_progress: 1 };
+
+function fmtDate(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export default function PartidasSection() {
+  const [matches, setMatches] = useState<Match[] | null>(null);
+  const [externals, setExternals] = useState<ExternalGame[] | null>(null);
+  const [alliances, setAlliances] = useState<Record<string, Alliance>>({});
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [{ data: pub }, { data: als }, { data: ext }] = await Promise.all([
+          publicDb.from('public_matches_view')
+            .select('id, name, status, match_type, category, alliance_id, max_players, created_at')
+            .order('created_at', { ascending: false })
+            .limit(50),
+          publicDb.from('alliances').select('id, name, tag'),
+          publicDb.from('external_games')
+            .select('id, title, subtitle, description, rules, image_url, contact_url, start_date, end_date')
+            .eq('source', 'batallon')
+            .order('start_date', { ascending: false })
+            .limit(3),
+        ]);
+        const visible = ((pub ?? []) as Match[])
+          .filter((m) => m.status === 'open' || m.status === 'in_progress')
+          .sort((a, b) => (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9))
+          .slice(0, 6);
+        setMatches(visible);
+        const map: Record<string, Alliance> = {};
+        ((als ?? []) as Alliance[]).forEach((a) => { map[a.id] = a; });
+        setAlliances(map);
+        setExternals((ext as ExternalGame[]) ?? []);
+      } catch (e) {
+        console.error('[PartidasSection]', e);
+        setMatches([]);
+        setExternals([]);
+      }
+    })();
+  }, []);
+
+  const total = (matches?.length ?? 0) + (externals?.length ?? 0);
+  if (total === 0) return null;
+
+  const cta: React.CSSProperties = {
+    display: 'inline-block', padding: '15px 30px', borderRadius: 12, fontWeight: 800, fontSize: 16,
+    textDecoration: 'none', background: colors.accentGradient, color: '#fff', transition: 'transform 0.15s',
+  };
+
+  return (
+    <section style={{ padding: '56px 16px', borderTop: `1px solid ${colors.border}` }}>
+      <div style={{ maxWidth: 960, margin: '0 auto' }}>
+        <Reveal>
+          <h2 style={{ fontSize: 28, textAlign: 'center', color: colors.text, margin: '0 0 8px' }}>⚔️ Partidas</h2>
+          <p style={{ textAlign: 'center', color: colors.muted, margin: '0 auto 40px', maxWidth: 560 }}>
+            Partidas organizadas en AllianceHub y torneos aliados republicados aqui. Inscribete y compite.
+          </p>
+        </Reveal>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
+          {(matches ?? []).map((m, i) => {
+            const st = STATUS_COLORS[m.status] ?? { bg: 'rgba(255,193,7,0.15)', color: '#ffd54f' };
+            const al = m.alliance_id ? alliances[m.alliance_id] : null;
+            return (
+              <Reveal key={m.id} delay={i * 60}>
+                <div style={{ ...styles.card, background: colors.bg, height: '100%', display: 'flex', flexDirection: 'column' }} className="ah-glow-hover">
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                    <span style={badgeStyle(st.bg, st.color)}>{STATUS_LABELS[m.status] ?? m.status}</span>
+                    {m.match_type ? <span style={badgeStyle('rgba(255,143,0,0.15)', colors.accent)}>{TYPE_LABELS[m.match_type] ?? m.match_type}</span> : null}
+                  </div>
+                  <h3 style={{ fontSize: 18, fontWeight: 800, color: colors.text, margin: '0 0 8px' }}>{m.name}</h3>
+                  {al ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>🏴 {al.tag} · {al.name}</div> : null}
+                  <div style={{ flex: 1 }} />
+                  {m.max_players ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 12 }}>👥 Hasta {m.max_players} jugadores</div> : null}
+                  <Link to={`/partidas/${m.id}`} style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
+                    Ver partida →
+                  </Link>
+                </div>
+              </Reveal>
+            );
+          })}
+          {(externals ?? []).map((g, i) => {
+            const dates = [fmtDate(g.start_date), fmtDate(g.end_date)].filter(Boolean).join(' — ');
+            return (
+              <Reveal key={g.id} delay={(matches?.length ?? 0) * 60 + i * 60}>
+                <div style={{ ...styles.card, background: colors.bg, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} className="ah-glow-hover">
+                  {g.image_url ? (
+                    <div style={{ margin: '-16px -16px 14px', height: 140, backgroundImage: `url(${g.image_url})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
+                  ) : null}
+                  <div style={{ marginBottom: 10 }}>
+                    <span style={badgeStyle('rgba(129,199,132,0.15)', colors.success)}>🤝 Torneo aliado</span>
+                  </div>
+                  {g.subtitle ? <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: colors.accent, marginBottom: 6 }}>{g.subtitle}</div> : null}
+                  <h3 style={{ fontSize: 18, fontWeight: 800, color: colors.text, margin: '0 0 8px' }}>{g.title}</h3>
+                  {dates ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>📅 {dates}</div> : null}
+                  <p style={{ fontSize: 13, color: colors.muted, margin: '0 0 12px', lineHeight: 1.6, flex: 1 }}>{g.description}</p>
+                  {Array.isArray(g.rules) && g.rules.length > 0 ? (
+                    <ul style={{ margin: '0 0 14px', paddingLeft: 18, fontSize: 12, color: colors.muted, lineHeight: 1.7 }}>
+                      {g.rules.slice(0, 4).map((r) => <li key={r}>{r}</li>)}
+                    </ul>
+                  ) : null}
+                  {g.contact_url ? (
+                    <a href={g.contact_url} target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
+                      Inscribirse / Contacto
+                    </a>
+                  ) : null}
+                </div>
+              </Reveal>
+            );
+          })}
+        </div>
+        <Reveal>
+          <div style={{ textAlign: 'center', marginTop: 36 }}>
+            <Link to="/partidas" style={cta}>Ver todas las partidas →</Link>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
