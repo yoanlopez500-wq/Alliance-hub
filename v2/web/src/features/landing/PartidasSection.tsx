@@ -41,6 +41,9 @@ interface ExternalGame {
 
 const STATUS_ORDER: Record<string, number> = { open: 0, in_progress: 1 };
 
+// Web del torneo aliado (boton por defecto cuando el evento no trae contact_url).
+const BATALLON_URL = 'https://batallonsupremacy.web.app';
+
 function fmtDate(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -143,11 +146,12 @@ export default function PartidasSection() {
                       {g.rules.slice(0, 4).map((r) => <li key={r}>{r}</li>)}
                     </ul>
                   ) : null}
-                  {g.contact_url ? (
-                    <a href={g.contact_url} target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
-                      Inscribirse / Contacto
-                    </a>
-                  ) : null}
+                  {/* Enlace especifico del evento; si no vino, el boton por
+                      defecto lleva a la web del torneo aliado para que nadie
+                      se quede sin a donde ir. */}
+                  <a href={g.contact_url || BATALLON_URL} target="_blank" rel="noopener noreferrer" style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
+                    {g.contact_url ? 'Inscribirse / Contacto' : 'Ver en Batallon Supremacy →'}
+                  </a>
                 </div>
               </Reveal>
             );
