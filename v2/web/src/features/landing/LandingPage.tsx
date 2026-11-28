@@ -5,6 +5,7 @@ import { useVisibilityRole, canSeeRuleSection, usePlayerSession } from '../../li
 import { compareSectionNumber } from '../../lib/format';
 import { colors, styles } from '../../theme';
 import Reveal from '../../components/Reveal';
+import BatallonSection from './BatallonSection';
 
 const GUIA_URL = 'https://qkccyjegkgjzwoxytnqp.supabase.co/storage/v1/object/public/public-assets/guias/guia-lideres.pdf';
 
@@ -154,6 +155,9 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* BATALLON (torneo aliado publicado via partner-game-sync) */}
+      <BatallonSection />
 
       {/* COMO FUNCIONA */}
       <section style={{ padding: '56px 16px' }}>
