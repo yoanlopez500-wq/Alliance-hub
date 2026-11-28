@@ -160,11 +160,18 @@ Deno.serve(async (req) => {
 
   let gamePk: string
   if (existing) {
-    const { error } = await supa.from('external_games').update(row).eq('id', existing.id)
+    // Despublicar NO borra el contenido: solo se oculta (CHECK title>=1
+    // impediría el update con title=''; además así republicar no pierde nada).
+    const patch = published
+      ? row
+      : { published: false, payload: body as Record<string, unknown>, updated_at: now }
+    const { error } = await supa.from('external_games').update(patch).eq('id', existing.id)
     if (error) return json({ error: 'update failed' }, 500, origin)
     gamePk = existing.id as string
   } else {
-    const { data, error } = await supa.from('external_games').insert(row).select('id').single()
+    // Evento nuevo que llega despublicado (raro): placeholder para el CHECK.
+    const insertRow = published ? row : { ...row, title: title || `(sin publicar) ${externalId}`.slice(0, 160) }
+    const { data, error } = await supa.from('external_games').insert(insertRow).select('id').single()
     if (error) return json({ error: 'insert failed' }, 500, origin)
     gamePk = data.id as string
   }
