@@ -66,6 +66,7 @@ interface SyncBody {
   source?: string
   externalId?: string
   gameId?: string
+  gameIds?: unknown[]
   published?: boolean
   title?: string
   subtitle?: string
@@ -118,10 +119,25 @@ Deno.serve(async (req) => {
 
   const published = body.published === true
   const title = s(body.title, 160)
-  // gameId es OPCIONAL: si el campo NO viene, external_game_data no se toca
-  // (p. ej. el Batallón no pudo cargar su meta y no debe borrar el dato
-  // remoto por un error de lectura local). Vacío explícito = borrar la fila.
-  const hasGameId = Object.hasOwn(body, 'gameId') && body.gameId != null
+  // gameIds (lista) / gameId (legacy, un solo ID) son OPCIONALES: si el
+  // campo NO viene, external_game_data no se toca (p. ej. el Batallón no
+  // pudo cargar su meta y no debe borrar datos remotos por un error de
+  // lectura local). Si vienen, REEMPLAZAN el conjunto remoto: la lista
+  // vacía explícita borra todos los game_id del evento. Un evento puede
+  // tener varias partidas (mismo patrón por elemento: solo dígitos, 1-20).
+  const hasGameIds = Object.hasOwn(body, 'gameIds') && body.gameIds != null
+  const GAME_IDS_MAX = 100
+  let gameIds: string[] = []
+  if (hasGameIds) {
+    if (!Array.isArray(body.gameIds) || body.gameIds.length > GAME_IDS_MAX) {
+      return json({ error: `gameIds must be an array of numeric strings (max ${GAME_IDS_MAX})` }, 400, origin)
+    }
+    gameIds = [...new Set((body.gameIds as unknown[]).map((g) => s(g, 20)))]
+    if (gameIds.some((g) => !/^[0-9]{1,20}$/.test(g))) {
+      return json({ error: 'each gameId must be numeric (1-20 digits)' }, 400, origin)
+    }
+  }
+  const hasGameId = !hasGameIds && Object.hasOwn(body, 'gameId') && body.gameId != null
   const gameId = s(body.gameId, 20) // el slice es defensa en profundidad; el patrón manda
   if (published && !title) return json({ error: 'title is required when published' }, 400, origin)
   // Mismo patrón que el panel y las reglas del Batallón: solo dígitos, 1-20.
@@ -176,14 +192,30 @@ Deno.serve(async (req) => {
     gamePk = data.id as string
   }
 
-  // game_id en su tabla privada (nunca en la pública). Solo cuando el campo
-  // vino en el body: valor = upsert, vacío explícito = borrar la fila,
+  // game_id(s) en su tabla privada (nunca en la pública). Solo cuando el
+  // campo vino en el body: valor(es) = replace-set (insertar/actualizar los
+  // que vienen y borrar los que sobran), vacío explícito = borrar todos,
   // ausente = dejar external_game_data como está.
-  if (hasGameId) {
+  if (hasGameIds) {
+    if (gameIds.length === 0) {
+      const { error } = await supa.from('external_game_data').delete().eq('external_game_id', gamePk)
+      if (error) return json({ error: 'game_id delete failed' }, 500, origin)
+    } else {
+      // Quitar los que ya no están en la lista.
+      const { error: delError } = await supa.from('external_game_data')
+        .delete().eq('external_game_id', gamePk).not('game_id', 'in', `(${gameIds.join(',')})`)
+      if (delError) return json({ error: 'game_id replace failed' }, 500, origin)
+      const { error } = await supa.from('external_game_data').upsert(
+        gameIds.map((g) => ({ external_game_id: gamePk, game_id: g, updated_at: now })),
+        { onConflict: 'external_game_id,game_id' },
+      )
+      if (error) return json({ error: 'game_id upsert failed' }, 500, origin)
+    }
+  } else if (hasGameId) {
     if (gameId) {
       const { error } = await supa.from('external_game_data').upsert(
         { external_game_id: gamePk, game_id: gameId, updated_at: now },
-        { onConflict: 'external_game_id' },
+        { onConflict: 'external_game_id,game_id' },
       )
       if (error) return json({ error: 'game_id upsert failed' }, 500, origin)
     } else {
