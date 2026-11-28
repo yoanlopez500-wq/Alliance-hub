@@ -5,7 +5,7 @@ import { useVisibilityRole, canSeeRuleSection, usePlayerSession } from '../../li
 import { compareSectionNumber } from '../../lib/format';
 import { colors, styles } from '../../theme';
 import Reveal from '../../components/Reveal';
-import BatallonSection from './BatallonSection';
+import PartidasSection from './PartidasSection';
 
 const GUIA_URL = 'https://qkccyjegkgjzwoxytnqp.supabase.co/storage/v1/object/public/public-assets/guias/guia-lideres.pdf';
 
@@ -118,6 +118,7 @@ export default function LandingPage() {
             Alliance Hub organiza <strong style={{ color: colors.text }}>torneos, rankings y ligas</strong> para comunidades de Supremacy 1914. Registra tu alianza, compite en partidas organizadas y escala el ranking global.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center' }}>
+            <Link to="/partidas" style={{ ...heroBtn, background: colors.accentGradient, color: '#fff', fontSize: 16, padding: '16px 30px' }}>⚔️ Ver Partidas</Link>
             {playerSession
               ? <Link to="/perfil" style={{ ...heroBtn, background: colors.accentGradient, color: '#fff' }}>🎮 Mi perfil</Link>
               : <Link to="/login" style={{ ...heroBtn, background: colors.accentGradient, color: '#fff' }}>🎮 Comenzar como Jugador</Link>}
@@ -128,6 +129,9 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* PARTIDAS: nucleo del producto, encima de las stats. AllianceHub + torneo aliado */}
+      <PartidasSection />
 
       {/* STATS + FEATURES */}
       <section style={{ padding: '56px 16px', background: colors.card, borderTop: `1px solid ${colors.border}` }}>
@@ -156,8 +160,6 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* BATALLON (torneo aliado publicado via partner-game-sync) */}
-      <BatallonSection />
 
       {/* COMO FUNCIONA */}
       <section style={{ padding: '56px 16px' }}>
