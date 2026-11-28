@@ -122,9 +122,10 @@ Deno.serve(async (req) => {
   // (p. ej. el Batallón no pudo cargar su meta y no debe borrar el dato
   // remoto por un error de lectura local). Vacío explícito = borrar la fila.
   const hasGameId = Object.hasOwn(body, 'gameId') && body.gameId != null
-  const gameId = s(body.gameId, 20)
+  const gameId = s(body.gameId, 20) // el slice es defensa en profundidad; el patrón manda
   if (published && !title) return json({ error: 'title is required when published' }, 400, origin)
-  if (hasGameId && gameId && !/^\d+$/.test(gameId)) return json({ error: 'gameId must be numeric' }, 400, origin)
+  // Mismo patrón que el panel y las reglas del Batallón: solo dígitos, 1-20.
+  if (hasGameId && !/^[0-9]{1,20}$/.test(gameId)) return json({ error: 'gameId must be numeric (1-20 digits)' }, 400, origin)
 
   // Rate limit global (misma política que kd-excel-proxy).
   const { data: acquired, error: rlErr } = await supa.rpc('api_import_acquire')
