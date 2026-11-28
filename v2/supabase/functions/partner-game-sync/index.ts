@@ -118,9 +118,13 @@ Deno.serve(async (req) => {
 
   const published = body.published === true
   const title = s(body.title, 160)
+  // gameId es OPCIONAL: si el campo NO viene, external_game_data no se toca
+  // (p. ej. el Batallón no pudo cargar su meta y no debe borrar el dato
+  // remoto por un error de lectura local). Vacío explícito = borrar la fila.
+  const hasGameId = Object.hasOwn(body, 'gameId') && body.gameId != null
   const gameId = s(body.gameId, 20)
   if (published && !title) return json({ error: 'title is required when published' }, 400, origin)
-  if (gameId && !/^\d+$/.test(gameId)) return json({ error: 'gameId must be numeric' }, 400, origin)
+  if (hasGameId && gameId && !/^\d+$/.test(gameId)) return json({ error: 'gameId must be numeric' }, 400, origin)
 
   // Rate limit global (misma política que kd-excel-proxy).
   const { data: acquired, error: rlErr } = await supa.rpc('api_import_acquire')
@@ -164,15 +168,19 @@ Deno.serve(async (req) => {
     gamePk = data.id as string
   }
 
-  // game_id en su tabla privada (nunca en la pública). Vacío = borrar la fila.
-  if (gameId) {
-    const { error } = await supa.from('external_game_data').upsert(
-      { external_game_id: gamePk, game_id: gameId, updated_at: now },
-      { onConflict: 'external_game_id' },
-    )
-    if (error) return json({ error: 'game_id upsert failed' }, 500, origin)
-  } else {
-    await supa.from('external_game_data').delete().eq('external_game_id', gamePk)
+  // game_id en su tabla privada (nunca en la pública). Solo cuando el campo
+  // vino en el body: valor = upsert, vacío explícito = borrar la fila,
+  // ausente = dejar external_game_data como está.
+  if (hasGameId) {
+    if (gameId) {
+      const { error } = await supa.from('external_game_data').upsert(
+        { external_game_id: gamePk, game_id: gameId, updated_at: now },
+        { onConflict: 'external_game_id' },
+      )
+      if (error) return json({ error: 'game_id upsert failed' }, 500, origin)
+    } else {
+      await supa.from('external_game_data').delete().eq('external_game_id', gamePk)
+    }
   }
 
   return json({ ok: true, id: gamePk, published }, 200, origin)
