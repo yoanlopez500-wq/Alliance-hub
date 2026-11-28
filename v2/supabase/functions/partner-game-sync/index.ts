@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
   // vacía explícita borra todos los game_id del evento. Un evento puede
   // tener varias partidas (mismo patrón por elemento: solo dígitos, 1-20).
   const hasGameIds = Object.hasOwn(body, 'gameIds') && body.gameIds != null
-  const GAME_IDS_MAX = 100
+  const GAME_IDS_MAX = 50
   let gameIds: string[] = []
   if (hasGameIds) {
     if (!Array.isArray(body.gameIds) || body.gameIds.length > GAME_IDS_MAX) {
