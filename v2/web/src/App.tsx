@@ -38,6 +38,7 @@ import CreateMatchRequestPage from './features/match/CreateMatchRequestPage';
 import CreatorsPage from './features/creators/CreatorsPage';
 import AdminCreatorsPage from './features/admin/AdminCreatorsPage';
 import RegisterLeaderPage from './features/register/RegisterLeaderPage';
+import RegisterLeaderDirectPage from './features/register/RegisterLeaderDirectPage';
 import RegisterOfficerPage from './features/register/RegisterOfficerPage';
 // Admin
 import MatchTypesPage from './features/admin/MatchTypesPage';
@@ -483,6 +484,7 @@ export default function App() {
           <Route path="/registro" element={<RegisterPage />} />
           <Route path="/creadores" element={<CreatorsPage />} />
           <Route path="/registro/lider" element={<RegisterLeaderPage />} />
+          <Route path="/registro/lider-directo" element={<RegisterLeaderDirectPage />} />
           <Route path="/registro/oficial" element={<RegisterOfficerPage />} />
           <Route path="/aviso-legal" element={<AvisoLegalPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />

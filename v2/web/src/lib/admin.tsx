@@ -4,7 +4,7 @@ import { colors } from '../theme';
 
 /** lib/admin.ts — base compartida del panel admin (puerto de admin-base.js + auth guards). */
 
-export interface AdminUser { id: string; role: string; display_name: string | null; alliance_id: string | null; status: string; supremacy_player_id?: number | null }
+export interface AdminUser { id: string; role: string; display_name: string | null; alliance_id: string | null; status: string; supremacy_player_id?: number | null; verification_status?: string | null; verified_by?: string | null; verified_at?: string | null }
 export interface Alliance { id: string; name: string; tag: string | null }
 
 /** Sesion admin: Supabase Auth + fila admin_users activa. null = no admin. */
@@ -33,6 +33,14 @@ export function isSuperadminRole(role: string | null | undefined) { return role 
 export function isStaffRole(role: string | null | undefined) {
   return role === 'superadmin' || role === 'event_admin' || role === 'moderator';
 }
+
+/**
+ * Lider con permisos sensibles certificados (auto-registro, 30 nov 2026).
+ * Staff nunca se bloquea por verificacion; un alliance_leader solo tiene
+ * lo sensible cuando verification_status='verified' (lo pone el admin).
+ * Re-exportado desde lib/verification para no duplicar la regla.
+ */
+export { isVerifiedLeader, isLeaderBlocked } from './verification';
 
 /** Carga el mapa de alianzas (cache por sesion). */
 let allianceCache: Alliance[] | null = null;

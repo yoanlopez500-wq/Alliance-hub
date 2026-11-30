@@ -51,6 +51,24 @@ export class ApiError extends Error {
 
 /* ---------------- Edge functions (service_role) ---------------- */
 
+/** Llamada a Edge Function con el JWT de Supabase Auth (sesion admin). */
+export async function edgeCallAuthed(fn: string, body: unknown): Promise<any> {
+  const { data } = await publicDb.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(body ?? {}),
+  });
+  const data2 = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data2.error ?? `Error ${res.status}`);
+  return data2;
+}
+
 export async function edgeCall(fn: string, body: unknown): Promise<any> {
   const pid = getStoredPlayerId();
   const token = getSessionToken();

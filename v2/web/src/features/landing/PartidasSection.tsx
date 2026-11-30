@@ -4,6 +4,7 @@ import { publicDb } from '../../lib/api';
 import { colors, styles } from '../../theme';
 import { STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
 import Reveal from '../../components/Reveal';
+import { VerificationBadge } from '../../components/Badge';
 
 // Seccion "Partidas" alta del landing: el nucleo de AllianceHub a la vista,
 // encima de las estadisticas. Dos fuentes:
@@ -25,7 +26,7 @@ interface Match {
   created_at: string;
 }
 
-interface Alliance { id: string; name: string; tag: string }
+interface Alliance { id: string; name: string; tag: string; verification_status: string | null }
 
 interface ExternalGame {
   id: string;
@@ -63,7 +64,7 @@ export default function PartidasSection() {
             .select('id, name, status, match_type, category, alliance_id, max_players, created_at')
             .order('created_at', { ascending: false })
             .limit(50),
-          publicDb.from('alliances').select('id, name, tag'),
+          publicDb.from('alliances').select('id, name, tag, verification_status'),
           publicDb.from('external_games')
             .select('id, title, subtitle, description, rules, image_url, contact_url, start_date, end_date')
             .eq('source', 'batallon')
@@ -116,7 +117,7 @@ export default function PartidasSection() {
                     {m.match_type ? <span style={badgeStyle('rgba(255,143,0,0.15)', colors.accent)}>{TYPE_LABELS[m.match_type] ?? m.match_type}</span> : null}
                   </div>
                   <h3 style={{ fontSize: 18, fontWeight: 800, color: colors.text, margin: '0 0 8px' }}>{m.name}</h3>
-                  {al ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>🏴 {al.tag} · {al.name}</div> : null}
+                  {al ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>🏴 {al.tag} · {al.name} <VerificationBadge status={al.verification_status} /></div> : null}
                   <div style={{ flex: 1 }} />
                   {m.max_players ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 12 }}>👥 Hasta {m.max_players} jugadores</div> : null}
                   <Link to={`/partidas/${m.id}`} style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
