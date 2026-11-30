@@ -15,7 +15,7 @@
    - Mensajes: SKIP_WAITING, CLEAR_ALL_KILL_SWITCH (limpia todo)
    ============================================================ */
 
-const VERSION = 'ah2-v2.47';
+const VERSION = 'ah2-v2.48';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 
@@ -109,10 +109,11 @@ function ahIdbGet() {
 }
 
 self.addEventListener('push', (event) => {
-  const info = { at: new Date().toISOString(), title: '(sin datos)' };
+  const info = { at: new Date().toISOString(), title: '(sin datos)', tag: null };
   try {
     const data = event.data ? event.data.json() : { title: 'AllianceHub', body: '' };
     info.title = data.title || 'AllianceHub';
+    info.tag = data.tag || null;
     event.waitUntil(
       Promise.all([
         ahIdbPut(info),

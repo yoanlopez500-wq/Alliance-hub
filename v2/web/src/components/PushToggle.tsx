@@ -1,54 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { publicDb } from '../lib/api';
 import { colors } from '../theme';
-
-const VAPID_PUBLIC_KEY = 'BA1T-hD8Im5qjcBoQG9hlMhQd_YelUyzfSDrvt2wn88DD9fZRmCgM7RhtlfaKaSMXY7gdlC23qaRGpyfcUdq7Y0';
-const FLAG_KEY = 'ah_push_enabled';
-
-function urlB64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(base64);
-  const arr = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
-  return arr;
-}
-
-function isSupported(): boolean {
-  return typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
-    typeof window !== 'undefined' && 'PushManager' in window && 'Notification' in window;
-}
-
-/**
- * Toggle de notificaciones push (puerto de push-manager.js).
- * El SW se registra al cargar la pagina; en la primera visita (o con cache
- * frio) puede tardar varios segundos, asi que se espera con reintentos en
- * lugar de un timeout fijo que fallaba en cargas lentas.
- */
-async function waitForSw(maxMs = 15000): Promise<ServiceWorkerRegistration> {
-  const started = Date.now();
-  // ready se resuelve en cuanto hay un SW activo; si tarda, reintentamos con
-  // getRegistration(), que no se queda colgado esperando uno nuevo.
-  for (;;) {
-    try {
-      return await navigator.serviceWorker.ready;
-    } catch {
-      /* seguir esperando */
-    }
-    if (Date.now() - started > maxMs) throw new Error('sw-ready-timeout');
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-}
-
-// En Android los pasos de push pueden colgarse sin responder (Play Services
-// ausente, red inestable, pestana en segundo plano). Un timeout por paso
-// con mensaje claro evita el "no hace nada" percibido.
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timeout:${label}`)), ms);
-    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
-  });
-}
+import {
+  PUSH_FLAG_KEY as FLAG_KEY,
+  PUSH_PROMPT_DISMISSED_KEY,
+  isPushSupported as isSupported,
+  waitForSw,
+  withTimeout,
+  friendlyPushError as friendlyError,
+  subscribePush,
+  checkSubscriptionAlive,
+  clearLocalSubscription,
+} from '../lib/push';
 
 type Step = 'idle' | 'permiso' | 'sw' | 'suscripcion' | 'guardar' | 'ok';
 
@@ -58,25 +21,6 @@ const STEP_LABEL: Record<Exclude<Step, 'idle' | 'ok'>, string> = {
   suscripcion: 'Creando la suscripción push…',
   guardar: 'Guardando en el servidor…',
 };
-
-function friendlyError(e: unknown): string {
-  const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  if (msg.startsWith('timeout:')) {
-    const what = msg.split(':')[1];
-    if (what === 'permiso') return 'El sistema no respondió a la petición de permiso. Recarga la página e inténtalo de nuevo.';
-    if (what === 'sw') return 'El service worker no terminó de activarse. Recarga la página (tira hacia abajo) e inténtalo de nuevo.';
-    if (what === 'suscripcion') return 'La suscripción push no respondió. En Android esto pasa sin Google Play Services o con datos móviles inestables; prueba con Wi‑Fi.';
-    return 'La operación tardó demasiado. Inténtalo de nuevo.';
-  }
-  if (e instanceof DOMException) {
-    if (e.name === 'NotAllowedError') return 'El navegador bloqueó la suscripción. Revisa que el permiso de notificaciones esté activado para la app.';
-    if (e.name === 'NotSupportedError') return 'Este navegador no soporta push web (prueba con Chrome actualizado).';
-    if (e.name === 'AbortError') return 'La suscripción fue cancelada. Inténtalo de nuevo.';
-    if (e.name === 'NetworkError') return 'Fallo de red al contactar el servicio de push. Inténtalo con mejor conexión.';
-  }
-  if (msg.includes('sw-ready-timeout')) return 'El service worker no se activó. Recarga la app e inténtalo de nuevo.';
-  return `Error inesperado: ${msg.slice(0, 120)}`;
-}
 
 export default function PushToggle({ playerId, allianceId }: { playerId: number; allianceId?: number | null }) {
   const [enabled, setEnabled] = useState(() => localStorage.getItem(FLAG_KEY) === '1');
@@ -92,68 +36,22 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
   const [healed, setHealed] = useState(false);
   const subRef = useRef<(quiet?: boolean) => Promise<boolean>>(async () => false);
 
-  // ---------- suscripción (extracto para reutilizar en toggle / auto-heal) ----------
+  // ---------- suscripción (flujo compartido en lib/push; aqui solo la UI) ----------
   async function doSubscribe(quiet = false): Promise<boolean> {
-    const show = (s: Step) => { if (!quiet) setStep(s); };
-    if (Notification.permission === 'default') {
-      show('permiso');
-      const perm = await withTimeout(Notification.requestPermission(), 20000, 'permiso');
-      setPermNow(Notification.permission);
-      if (perm !== 'granted') {
-        if (!quiet) setHint(perm === 'denied'
-          ? 'El sistema denegó el permiso. Sigue el asistente de abajo para desbloquearlo.'
-          : 'Permiso no concedido. Inténtalo de nuevo cuando quieras.');
-        return false;
+    const res = await subscribePush(playerId, allianceId ?? null, (s) => { if (!quiet) setStep(s); });
+    setPermNow(res.permission);
+    if (res.ok) {
+      setEnabled(true);
+      if (!quiet) {
+        setStep('ok');
+        setTimeout(() => setStep((s) => (s === 'ok' ? 'idle' : s)), 3000);
+      } else {
+        setHealed(true);
       }
-    } else if (Notification.permission !== 'granted') {
-      if (!quiet) setHint('El permiso está bloqueado. Sigue el asistente de abajo para desbloquearlo.');
-      return false;
+      return true;
     }
-
-    show('sw');
-    const reg = await withTimeout(waitForSw(), 20000, 'sw');
-
-    show('suscripcion');
-    const sub = await withTimeout(
-      reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
-      }),
-      25000,
-      'suscripcion',
-    );
-    const json = sub.toJSON();
-    if (!json?.endpoint || !json.keys) {
-      if (!quiet) setHint('El navegador devolvió una suscripción incompleta. Inténtalo de nuevo.');
-      return false;
-    }
-
-    show('guardar');
-    try { await publicDb.from('push_subscriptions').delete().eq('endpoint', json.endpoint); } catch { /* no critico */ }
-    const { error } = await withTimeout<{ error: { message: string } | null }>(
-      Promise.resolve(publicDb.from('push_subscriptions').insert({
-        endpoint: json.endpoint,
-        p256dh: json.keys.p256dh,
-        auth: json.keys.auth,
-        player_id: playerId,
-        alliance_id: allianceId ?? null,
-      })),
-      15000,
-      'guardar',
-    );
-    if (error) {
-      if (!quiet) setHint(`No se pudo guardar la suscripción en el servidor (${error.message.slice(0, 80)}). Revisa tu conexión e inténtalo de nuevo.`);
-      return false;
-    }
-    localStorage.setItem(FLAG_KEY, '1');
-    setEnabled(true);
-    if (!quiet) {
-      setStep('ok');
-      setTimeout(() => setStep((s) => (s === 'ok' ? 'idle' : s)), 3000);
-    } else {
-      setHealed(true);
-    }
-    return true;
+    if (!quiet) setHint(res.message);
+    return false;
   }
   subRef.current = doSubscribe;
 
@@ -193,6 +91,11 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
   // AUTO-HEAL: si Chrome dice "granted" pero el navegador no tiene suscripción
   // activa (reinstalación de la PWA, limpieza de datos, SW reemplazado), se
   // re-suscribe en silencio: el permiso ya está dado, NO sale ningún diálogo.
+  // RE-SUSCRIBIR: si la suscripción local existe pero ya está muerta en el
+  // servidor (la Edge Function borra endpoints 404/410 al enviar), se borra
+  // en local y se regenera en silencio; si la regeneración falla, se deja el
+  // toggle apagado y se limpia el snooze para que el cartel de entrada
+  // vuelva a preguntar.
   useEffect(() => {
     if (!supported) return;
     let cancelled = false;
@@ -202,7 +105,19 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
         const reg = await navigator.serviceWorker.ready;
         if (cancelled) return;
         const existing = await reg.pushManager.getSubscription();
-        if (existing || cancelled) return;
+        if (cancelled) return;
+        if (existing) {
+          const alive = await checkSubscriptionAlive();
+          if (cancelled) return;
+          if (alive === 'dead') {
+            await clearLocalSubscription();
+            try { localStorage.removeItem(PUSH_PROMPT_DISMISSED_KEY); } catch { /* noop */ }
+            setEnabled(false);
+            const ok = await subRef.current(true);
+            if (!ok) setHint('Tu suscripción anterior había caducado. Activa de nuevo el toggle para recibir avisos.');
+          }
+          return;
+        }
         await subRef.current(true);
       } catch { /* noop: nunca romper la página por push */ }
     })();

@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { colors } from '../theme';
+import { useAnyPlayerId } from '../lib/playerSession';
+import {
+  isPushSupported,
+  subscribePush,
+  getSubscriptionState,
+  checkSubscriptionAlive,
+  clearLocalSubscription,
+  PUSH_PROMPT_DISMISSED_KEY,
+  PUSH_PROMPT_SNOOZE_MS,
+} from '../lib/push';
+
+/**
+ * Cartel al entrar: "¿Quieres que te avise cuando haya partidas,
+ * resultados y anuncios?" — Si / Ahora no.
+ *
+ * - Solo para jugadores con sesion (sin jugador no hay a quien suscribir).
+ * - No se muestra si ya esta suscrito, si el navegador no soporta push,
+ *   ni en /cuenta (ahi viven el toggle y el asistente de desbloqueo).
+ * - "Ahora no" no molesta en 7 dias (localStorage con fecha).
+ * - Si dice Si, pide el permiso y suscribe ahi mismo.
+ * - Si el permiso esta denegado, no se pide nada: se enlaza al asistente
+ *   de ajustes que ya existe en PushToggle (/cuenta).
+ * - Re-suscribir: si al entrar la suscripcion local esta muerta en el
+ *   servidor (la Edge Function borra endpoints 404/410), se borra en local
+ *   y se vuelve a preguntar (se limpia tambien el snooze de 7 dias).
+ */
+export default function PushPromptBanner() {
+  const playerId = useAnyPlayerId();
+  const { pathname } = useLocation();
+  const [visible, setVisible] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!playerId || !isPushSupported() || pathname === '/cuenta') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const state = await getSubscriptionState();
+        if (cancelled) return;
+        if (state === 'unsupported' || state === 'denied') {
+          if (state === 'denied' && !isSnoozed()) { setDenied(true); setVisible(true); }
+          return;
+        }
+        if (state === 'on') {
+          // ¿Sigue viva en el servidor? Si esta muerta, borrar y preguntar.
+          const alive = await checkSubscriptionAlive();
+          if (cancelled) return;
+          if (alive === 'dead') {
+            await clearLocalSubscription();
+            try { localStorage.removeItem(PUSH_PROMPT_DISMISSED_KEY); } catch { /* noop */ }
+            setVisible(true);
+          }
+          return;
+        }
+        // state 'off': permiso concedido sin suscripcion (el auto-heal del
+        // toggle la regenera en silencio cuando se monta) o aun sin decidir.
+        if (!isSnoozed()) setVisible(true);
+      } catch { /* noop: nunca romper la pagina por push */ }
+    })();
+    return () => { cancelled = true; };
+  }, [playerId, pathname]);
+
+  if (!visible) return null;
+
+  function isSnoozed(): boolean {
+    try {
+      const at = Number(localStorage.getItem(PUSH_PROMPT_DISMISSED_KEY) ?? 0);
+      return at > 0 && Date.now() - at < PUSH_PROMPT_SNOOZE_MS;
+    } catch {
+      return false;
+    }
+  }
+
+  function snooze() {
+    try { localStorage.setItem(PUSH_PROMPT_DISMISSED_KEY, String(Date.now())); } catch { /* noop */ }
+    setVisible(false);
+  }
+
+  async function accept() {
+    if (!playerId) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await subscribePush(playerId);
+      if (res.ok) {
+        setMsg('✅ Listo. Ya puedes recibir avisos incluso con la app cerrada.');
+        setTimeout(() => setVisible(false), 4000);
+      } else if (res.reason === 'denied' || res.reason === 'blocked') {
+        setDenied(true);
+        setMsg(null);
+      } else {
+        setMsg(`⚠️ ${res.message}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const banner: React.CSSProperties = {
+    display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+    background: `linear-gradient(135deg, ${colors.accent}22, ${colors.success}18)`,
+    border: `1px solid ${colors.accent}55`, borderRadius: 12,
+    padding: '10px 14px', marginBottom: 16, fontSize: 13,
+  };
+  const yesBtn: React.CSSProperties = {
+    background: colors.accent, color: '#08131f', border: 'none', borderRadius: 20,
+    padding: '8px 16px', fontWeight: 800, fontSize: 13, cursor: busy ? 'wait' : 'pointer', flexShrink: 0,
+  };
+  const noBtn: React.CSSProperties = {
+    background: 'transparent', color: colors.muted, border: `1px solid ${colors.border}`,
+    borderRadius: 20, padding: '8px 16px', fontWeight: 700, fontSize: 13, cursor: 'pointer', flexShrink: 0,
+  };
+
+  return (
+    <div style={banner} role="complementary" aria-label="Avisos de partidas">
+      <span style={{ fontSize: 20 }}>🔔</span>
+      {denied ? (
+        <>
+          <span style={{ flex: 1, minWidth: 200 }}>
+            <strong>Las notificaciones están bloqueadas</strong> para Alliance Hub en este navegador.
+            Sin ellas no te llegarán los avisos de partidas, resultados y anuncios.
+          </span>
+          <Link to="/cuenta" style={{ ...yesBtn, textDecoration: 'none' }}>Cómo desbloquearlas</Link>
+        </>
+      ) : (
+        <>
+          <span style={{ flex: 1, minWidth: 200 }}>
+            <strong>¿Quieres que te avise</strong> cuando haya partidas, resultados y anuncios?
+          </span>
+          <button type="button" onClick={accept} disabled={busy} style={yesBtn}>
+            {busy ? 'Activando…' : 'Sí, avísame'}
+          </button>
+          <button type="button" onClick={snooze} disabled={busy} style={noBtn}>Ahora no</button>
+        </>
+      )}
+      <button
+        type="button" onClick={snooze} aria-label="Cerrar aviso"
+        style={{ background: 'transparent', border: 'none', color: colors.muted, fontSize: 16, cursor: 'pointer', padding: '4px 8px', flexShrink: 0 }}
+      >✕</button>
+      {msg && <span style={{ flexBasis: '100%', fontSize: 12, color: colors.info }}>{msg}</span>}
+    </div>
+  );
+}

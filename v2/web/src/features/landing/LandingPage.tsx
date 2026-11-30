@@ -5,6 +5,7 @@ import { useVisibilityRole, canSeeRuleSection, usePlayerSession } from '../../li
 import { compareSectionNumber } from '../../lib/format';
 import { colors, styles } from '../../theme';
 import Reveal from '../../components/Reveal';
+import PushStatusChip from '../../components/PushStatusChip';
 import PartidasSection from './PartidasSection';
 
 const GUIA_URL = 'https://qkccyjegkgjzwoxytnqp.supabase.co/storage/v1/object/public/public-assets/guias/guia-lideres.pdf';
@@ -127,6 +128,7 @@ export default function LandingPage() {
             <a href={GUIA_URL} target="_blank" rel="noopener noreferrer" style={{ ...heroBtn, border: '1px solid rgba(255,213,79,0.5)', background: 'rgba(255,213,79,0.1)', color: colors.warning }}>📕 Guia para Lideres (PDF)</a>
             <Link to="/rankings" style={{ ...heroBtn, border: `1px solid ${colors.border}`, background: 'rgba(255,255,255,0.04)', color: colors.text }}>🏆 Ver Rankings</Link>
           </div>
+          <PushStatusChip />
         </div>
       </section>
 

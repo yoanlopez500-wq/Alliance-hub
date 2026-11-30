@@ -129,6 +129,11 @@ Deno.serve(async (req: Request) => {
     push_body?: string
     url?: string
     dedupe_key?: string
+    // push_test: endpoint del navegador que pide la prueba (lo pasa la RPC
+    // request_push_test; el cliente nunca llama aqui directo porque exige
+    // x-hook-secret). La posesion del endpoint ES la prueba de identidad:
+    // es una URL aleatoria que solo conoce el navegador suscrito.
+    endpoint?: string
   }
   let body: Body
   try {
@@ -136,7 +141,7 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: 'invalid JSON body' }, 400)
   }
-  const { match_id, event, slot, announcement_id, dry_run, player_id, player_ids, push_title, push_body, url, dedupe_key } = body
+  const { match_id, event, slot, announcement_id, dry_run, player_id, player_ids, push_title, push_body, url, dedupe_key, endpoint } = body
 
   const KNOWN_EVENTS = [
     'new_match',
@@ -147,6 +152,7 @@ Deno.serve(async (req: Request) => {
     'batallon_reminder',
     'alliance_announcement',
     'alliance_invitation',
+    'push_test',
   ]
   if (!event) {
     return json({ error: 'event is required' }, 400)
@@ -363,6 +369,63 @@ Deno.serve(async (req: Request) => {
     if (insInvErr) return json({ error: `log insert failed: ${insInvErr.message}`, sent: sentInv, failed: failedInv }, 500)
 
     return json({ sent: sentInv, failed: failedInv, recipients: subsInv.length })
+  }
+
+  // Prueba dirigida al propio jugador (boton "Enviarme una prueba" en Cuenta).
+  // La via de entrada es la RPC request_push_test: el cliente no puede llamar
+  // aqui directo (x-hook-secret solo vive en push_config, service role).
+  // El dedupe_key es un UUID derivado del endpoint + minuto (lo calcula la
+  // RPC): 1 prueba por minuto y endpoint, y el log lo registra como
+  // push_test. NO tocar alliance_invitation aqui: su subject_id UUID sigue
+  // roto (H3 de la auditoria 2026-11-30, trabajo aparte).
+  if (event === 'push_test') {
+    if (!endpoint) return json({ error: 'endpoint is required' }, 400)
+
+    const { data: sub, error: subErr } = await supabase
+      .from('push_subscriptions')
+      .select('endpoint, p256dh, auth, player_id, alliance_id')
+      .eq('endpoint', endpoint)
+      .maybeSingle()
+    if (subErr) return json({ error: `subs query failed: ${subErr.message}` }, 500)
+    if (!sub) return json({ skipped: true, reason: 'no subscription' })
+
+    if (!dry_run && dedupe_key) {
+      const { data: already, error: logErr } = await supabase
+        .from('push_notification_log')
+        .select('subject_id')
+        .eq('subject_id', dedupe_key)
+        .eq('event', 'push_test')
+        .maybeSingle()
+      if (logErr) return json({ error: `log check failed: ${logErr.message}` }, 500)
+      if (already) return json({ skipped: true, reason: 'rate_limited' })
+    }
+    if (dry_run) return json({ dry_run: true, recipients: 1, event })
+
+    const payload = JSON.stringify({
+      title: '🔔 Prueba de notificaciones',
+      body: 'Si ves este aviso, las notificaciones de AllianceHub funcionan en este dispositivo.',
+      data: { url: '/cuenta' },
+      tag: `push-test-${Date.now()}`,
+    })
+
+    let sent = 0
+    let failed = 0
+    try {
+      const result = await sendToSubs(supabase, [sub as PushSubscriptionRow], payload, 'high')
+      sent = result.sent
+      failed = result.failed
+    } catch (e) {
+      return json({ error: (e as Error).message }, 500)
+    }
+
+    const logSubject = dedupe_key ?? crypto.randomUUID()
+    const { error: insErr } = await supabase
+      .from('push_notification_log')
+      .insert({ subject_id: logSubject, event: 'push_test' })
+    if (insErr && insErr.code !== '23505') {
+      return json({ error: `log insert failed: ${insErr.message}`, sent, failed }, 500)
+    }
+    return json({ sent, failed, recipients: 1 })
   }
 
   if (event === 'batallon_reminder') {
