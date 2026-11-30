@@ -10,6 +10,8 @@ import { Input } from '../../components/Field';
 import Loader from '../../components/Loader';
 import Section from '../../components/Section';
 import PushToggle from '../../components/PushToggle';
+import PushTestButton from '../../components/PushTestButton';
+import LastPushCard from '../../components/LastPushCard';
 
 /**
  * Mi cuenta — ajustes self-service para CUALQUIER usuario Auth (admin u oficial).
@@ -270,6 +272,8 @@ function PushSection() {
   return (
     <Section title="🔔 Notificaciones">
       <PushToggle playerId={playerId} />
+      <PushTestButton />
+      <LastPushCard />
     </Section>
   );
 }
