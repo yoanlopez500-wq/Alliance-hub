@@ -12,23 +12,6 @@ import { slugifyHeader, KD_REGEX } from './importer/text';
 export const API_IMPORT_MIN_SECONDS = 15; // nunca menor de 10, margen de seguridad
 const LAST_FETCH_KEY = 'ah2_api_import_last';
 
-let xlsxPromise: Promise<any> | null = null;
-
-function loadXLSX(): Promise<any> {
-  const w = window as any;
-  if (w.XLSX) return Promise.resolve(w.XLSX);
-  if (xlsxPromise) return xlsxPromise;
-  xlsxPromise = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js';
-    s.async = true;
-    s.onload = () => (w.XLSX ? resolve(w.XLSX) : reject(new Error('La libreria XLSX no se inicializo')));
-    s.onerror = () => { xlsxPromise = null; reject(new Error('No se pudo cargar la libreria XLSX (CDN)')); };
-    document.head.appendChild(s);
-  });
-  return xlsxPromise;
-}
-
 /** Segundos restantes de la cuenta atras local (0 = se puede intentar). */
 export function apiImportRemaining(): number {
   const last = parseInt(localStorage.getItem(LAST_FETCH_KEY) || '0', 10) || 0;
@@ -57,7 +40,7 @@ export interface ApiImportUnit { unit_key: string; kills: number; deaths: number
  * (la columna Total se ignora para no duplicar).
  */
 export async function fetchKdRows(gameId: string): Promise<ApiImportRow[]> {
-  const XLSX = await loadXLSX();
+  const XLSX = await import('xlsx');
 
   const res = await fetch(`${SUPABASE_URL}/functions/v1/kd-excel-proxy?gameId=${encodeURIComponent(gameId)}`);
   if (res.status === 429) {
