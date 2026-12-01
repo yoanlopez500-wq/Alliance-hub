@@ -1,10 +1,10 @@
-name: Deploy v2 to Pages
+name: Despliegue web en Pages
 
 on:
   push:
     branches: [main]
     paths:
-      - 'v2/web/**'
+      - 'web/**'
       - '.github/workflows/deploy-v2.yml'
   workflow_dispatch:
 
@@ -26,12 +26,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: v2/web/package.json
+          cache-dependency-path: web/package-lock.json
       - name: Install
-        working-directory: v2/web
+        working-directory: web
         run: npm ci
       - name: Build
-        working-directory: v2/web
+        working-directory: web
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: v2/web/dist
+          path: web/dist
 
   deploy:
     needs: build
