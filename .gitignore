@@ -1,6 +1,7 @@
 # Secretos y configuracion local — NUNCA subir
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 secrets.*
@@ -8,6 +9,7 @@ secrets.*
 # Dependencias / build (si se agregan en el futuro)
 node_modules/
 dist/
+*.tsbuildinfo
 
 # Sistema
 .DS_Store
