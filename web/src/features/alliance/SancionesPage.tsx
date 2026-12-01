@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { publicDb, serverApi, fetchMe } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
+import { useObjectUrls } from '../../hooks/useObjectUrls';
 import { compressImage } from '../../lib/image';
 import SectionTabs, { useTabParam } from '../../components/SectionTabs';
 import DataTable from '../../components/DataTable';
@@ -129,6 +130,7 @@ export default function SancionesPage({ allianceId }: { allianceId: string }) {
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const previews = useObjectUrls(files);
   const [suggestions, setSuggestions] = useState<PlayerOpt[]>([]);
   const [sugOpen, setSugOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -413,8 +415,8 @@ export default function SancionesPage({ allianceId }: { allianceId: string }) {
                     {files.map((f, idx) => (
                       <div key={idx} style={{ position: 'relative' }}>
                         {f.type.startsWith('video/')
-                          ? <video src={URL.createObjectURL(f)} style={{ width: 72, height: 56, objectFit: 'cover', borderRadius: 8 }} />
-                          : <img src={URL.createObjectURL(f)} alt="" style={{ width: 72, height: 56, objectFit: 'cover', borderRadius: 8 }} />}
+                          ? <video src={previews[idx]} style={{ width: 72, height: 56, objectFit: 'cover', borderRadius: 8 }} />
+                          : <img src={previews[idx]} alt="" style={{ width: 72, height: 56, objectFit: 'cover', borderRadius: 8 }} />}
                         <button type="button" onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
                           style={{ position: 'absolute', top: -6, right: -6, background: colors.danger, color: '#fff', border: 'none', borderRadius: '50%', width: 18, height: 18, cursor: 'pointer', fontSize: 10 }}>✕</button>
                       </div>
