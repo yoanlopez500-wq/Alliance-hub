@@ -94,6 +94,7 @@ export async function fetchKdRows(gameId: string): Promise<ApiImportRow[]> {
   });
 
   const rows: ApiImportRow[] = [];
+  const totalCols = new Set((raw[headerIdx] || []).map((cell, index) => slugifyHeader(String(cell ?? '').trim()) === 'total' ? index : -1));
   for (let r = headerIdx + 1; r < raw.length; r++) {
     const row = raw[r] || [];
     const uid = parseInt(String(row[uidCol] ?? ''), 10);
@@ -101,7 +102,7 @@ export async function fetchKdRows(gameId: string): Promise<ApiImportRow[]> {
     let kills = 0;
     let deaths = 0;
     for (let c = 0; c < row.length; c++) {
-      if (c === uidCol || c === nationCol) continue;
+      if (c === uidCol || c === nationCol || totalCols.has(c)) continue;
       const m = KD_REGEX.exec(String(row[c] ?? '').trim());
       if (m) { kills += parseInt(m[1], 10); deaths += parseInt(m[2], 10); }
     }

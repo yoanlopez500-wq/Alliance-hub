@@ -38,4 +38,13 @@ describe('importación de resultados', () => {
     expect(buildColumns(Array.from({ length: 150_000 }, () => ['1', '2']), -1))
       .toEqual(['Columna 1', 'Columna 2']);
   });
+
+  it('deduplica por jugador y partida y rechaza cifras negativas', () => {
+    const rows = buildRows([
+      ['uid', 'kills', 'deaths', 'partida'],
+      ['10', '4', '2', 'a'], ['10', '5', '2', 'b'],
+      ['10', '6', '2', 'a'], ['11', '-1', '0', 'a'],
+    ], 0, { player_id: 0, kills: 1, deaths: 2, match_id: 3 });
+    expect(rows.map((r) => r.status)).toEqual(['ok', 'ok', 'duplicate', 'invalid_numbers']);
+  });
 });
