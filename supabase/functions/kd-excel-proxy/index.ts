@@ -19,6 +19,7 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Expose-Headers': 'Retry-After',
 }
 
 const RATE_LIMIT_SECONDS = 15
@@ -50,6 +51,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
+  if (req.method !== 'GET') return jsonResponse(405, { error: 'Metodo no permitido' })
 
   const { searchParams } = new URL(req.url)
   const gameId = searchParams.get('gameId')
@@ -58,7 +60,7 @@ Deno.serve(async (req) => {
   if (!gameId || !/^\d+$/.test(gameId)) {
     return jsonResponse(400, { error: 'Invalid gameId' })
   }
-  if (!RESOURCES[resource]) {
+  if (!Object.hasOwn(RESOURCES, resource)) {
     return jsonResponse(400, { error: `Unknown resource '${resource}' (kd|players|start-date)` })
   }
 
