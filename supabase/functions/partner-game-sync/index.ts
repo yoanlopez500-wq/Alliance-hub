@@ -117,15 +117,17 @@ Deno.serve(async (req) => {
   }
 
   const published = body.published === true
+  const { gameId: _privateGameId, ...publicPayload } = body
   const title = s(body.title, 160)
   // gameId es OPCIONAL: si el campo NO viene, external_game_data no se toca
   // (p. ej. el Batallón no pudo cargar su meta y no debe borrar el dato
   // remoto por un error de lectura local). Vacío explícito = borrar la fila.
-  const hasGameId = Object.hasOwn(body, 'gameId') && body.gameId != null
-  const gameId = s(body.gameId, 20) // el slice es defensa en profundidad; el patrón manda
+  const hasGameId = Object.hasOwn(body, 'gameId')
+  const gameId = typeof body.gameId === 'string' ? body.gameId.trim() : ''
   if (published && !title) return json({ error: 'title is required when published' }, 400, origin)
   // Mismo patrón que el panel y las reglas del Batallón: solo dígitos, 1-20.
-  if (hasGameId && !/^[0-9]{1,20}$/.test(gameId)) return json({ error: 'gameId must be numeric (1-20 digits)' }, 400, origin)
+  if (hasGameId && body.gameId != null && typeof body.gameId !== 'string') return json({ error: 'gameId must be a string or null' }, 400, origin)
+  if (gameId && !/^[0-9]{1,20}$/.test(gameId)) return json({ error: 'gameId must be numeric (1-20 digits)' }, 400, origin)
 
   // Rate limit global (misma política que kd-excel-proxy).
   const { data: acquired, error: rlErr } = await supa.rpc('api_import_acquire')
@@ -145,7 +147,7 @@ Deno.serve(async (req) => {
     start_date: iso(body.startDate),
     end_date: iso(body.endDate),
     published,
-    payload: body as Record<string, unknown>,
+    payload: publicPayload as Record<string, unknown>,
     updated_at: now,
   }
 
@@ -164,7 +166,7 @@ Deno.serve(async (req) => {
     // impediría el update con title=''; además así republicar no pierde nada).
     const patch = published
       ? row
-      : { published: false, payload: body as Record<string, unknown>, updated_at: now }
+      : { published: false, payload: publicPayload as Record<string, unknown>, updated_at: now }
     const { error } = await supa.from('external_games').update(patch).eq('id', existing.id)
     if (error) return json({ error: 'update failed' }, 500, origin)
     gamePk = existing.id as string
@@ -187,7 +189,8 @@ Deno.serve(async (req) => {
       )
       if (error) return json({ error: 'game_id upsert failed' }, 500, origin)
     } else {
-      await supa.from('external_game_data').delete().eq('external_game_id', gamePk)
+      const { error } = await supa.from('external_game_data').delete().eq('external_game_id', gamePk)
+      if (error) return json({ error: 'game_id delete failed' }, 500, origin)
     }
   }
 
