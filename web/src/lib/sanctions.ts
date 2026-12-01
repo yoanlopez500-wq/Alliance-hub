@@ -123,6 +123,8 @@ export interface SanctionSummary {
 export function getSanctionSummary(player: PlayerSanctionState | null | undefined): SanctionSummary {
   if (!player) return { isSanctioned: false, type: null, remainingText: '', reason: '' };
   if (player.status === 'banned') {
+    const until = parseDate(player.banned_until);
+    if (until && until <= new Date()) return { isSanctioned: false, type: null, remainingText: '', reason: '' };
     return {
       isSanctioned: true, type: 'banned',
       remainingText: getRemainingText(player.banned_until),
