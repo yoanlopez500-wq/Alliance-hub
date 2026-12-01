@@ -39,30 +39,22 @@ export default function OfficerInviteBanner() {
       .then((r) => { if (alive) setInvite((r?.data as OfficerInvite) ?? null); })
       .catch(() => { /* sin banner si falla */ });
     // Nombramiento directo pendiente para este jugador (sin codigo).
+    // Via RPC my_officer_nominations: la sesion de jugador es anon key y
+    // la RLS de alliance_officers no la deja leer directo.
     const pid = getStoredPlayerId();
     if (pid) {
       (async () => {
         try {
-          const { data } = await publicDb.from('alliance_officers')
-            .select('id, role, display_title, alliance_id')
-            .eq('player_id', pid)
-            .eq('is_active', false)
-            .is('auth_user_id', null)
-            .order('appointed_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (!alive || !data) return;
-          const row = data as { id: string; role: string; display_title: string | null; alliance_id: string };
-          const { data: al } = await publicDb.from('alliances')
-            .select('name, tag').eq('id', row.alliance_id).maybeSingle();
-          if (!alive) return;
+          const { data } = await publicDb.rpc('my_officer_nominations', { p_player_id: pid });
+          if (!alive || !data || !data.length) return;
+          const row = data[0] as { id: string; role: string; display_title: string | null; alliance_id: string; alliance_name: string; alliance_tag: string | null };
           setNomination({
             id: row.id,
             role: row.role,
             display_title: row.display_title,
             alliance_id: row.alliance_id,
-            allianceName: (al as { name: string } | null)?.name ?? 'Tu alianza',
-            allianceTag: (al as { tag: string | null } | null)?.tag ?? null,
+            allianceName: row.alliance_name ?? 'Tu alianza',
+            allianceTag: row.alliance_tag ?? null,
           });
         } catch { /* sin banner si falla */ }
       })();
