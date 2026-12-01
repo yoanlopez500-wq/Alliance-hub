@@ -16,7 +16,7 @@ Los secretos de GitHub `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` son entrad
 
 ## Sitemap y PWA
 
-`web/scripts/generate-sitemap.mjs` incluye rutas públicas estáticas y hasta 500 partidas y alianzas consultadas a Supabase. Si faltan credenciales o una consulta devuelve un error HTTP, esas rutas dinámicas se omiten; un fallo de red puede interrumpir la compilación. El archivo generado se escribe en `web/public/sitemap.xml`.
+`web/scripts/generate-sitemap.mjs` incluye rutas públicas estáticas y hasta 500 partidas y alianzas consultadas a Supabase. Si faltan credenciales o falla una consulta, esas rutas dinámicas se omiten y se registra un aviso. El archivo generado se escribe en `web/public/sitemap.xml`.
 
 El service worker se registra en producción y usa caché para la aplicación y recursos. Los datos de Supabase se solicitan por red. Las suscripciones push y los secretos VAPID dependen de la configuración del proyecto Supabase y de la función `push-notify`; no deben copiarse a archivos públicos.
 
