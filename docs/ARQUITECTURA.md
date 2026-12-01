@@ -8,7 +8,7 @@ Supabase proporciona autenticación, Postgres, almacenamiento y funciones Edge. 
 
 ## Flujo de publicación
 
-1. `.github/workflows/deploy-v2.yml` se ejecuta al cambiar `web/` en `main` o manualmente.
+1. `.github/workflows/deploy-web.yml` se ejecuta al cambiar `web/` en `main` o manualmente.
 2. Instala con `npm ci`, genera el sitemap, comprueba TypeScript y compila con Vite usando Node 22.
 3. Publica `web/dist` mediante GitHub Pages. El dominio se configura en Pages; el repositorio conserva `CNAME`.
 
