@@ -43,18 +43,13 @@ export function urlB64ToUint8Array(base64String: string): Uint8Array {
  * lugar de un timeout fijo que fallaba en cargas lentas.
  */
 export async function waitForSw(maxMs = 15000): Promise<ServiceWorkerRegistration> {
-  const started = Date.now();
-  // ready se resuelve en cuanto hay un SW activo; si tarda, reintentamos con
-  // getRegistration(), que no se queda colgado esperando uno nuevo.
-  for (;;) {
-    try {
-      return await navigator.serviceWorker.ready;
-    } catch {
-      /* seguir esperando */
-    }
-    if (Date.now() - started > maxMs) throw new Error('sw-ready-timeout');
-    await new Promise((r) => setTimeout(r, 1000));
-  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('sw-ready-timeout')), maxMs);
+    navigator.serviceWorker.ready.then(
+      (registration) => { clearTimeout(timer); resolve(registration); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
 }
 
 // En Android los pasos de push pueden colgarse sin responder (Play Services
@@ -68,7 +63,7 @@ export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promis
 }
 
 export function friendlyPushError(e: unknown): string {
-  const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  const msg = e instanceof Error ? e.message : String(e);
   if (msg.startsWith('timeout:')) {
     const what = msg.split(':')[1];
     if (what === 'permiso') return 'El sistema no respondió a la petición de permiso. Recarga la página e inténtalo de nuevo.';
