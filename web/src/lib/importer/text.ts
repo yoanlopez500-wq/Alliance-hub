@@ -14,15 +14,18 @@ export const KD_REGEX = /^(\d+)\s*[/|]\s*(\d+)(?:\s*\(.*\))?$/;
 /** Parsea un numero entero desde una celda (acepta numeros y texto). */
 export function parseIntCell(v: unknown): number | null {
   if (v == null || v === '') return null;
-  if (typeof v === 'number' && Number.isInteger(v)) return v;
-  const n = parseInt(String(v).trim(), 10);
-  return Number.isNaN(n) ? null : n;
+  const text = String(v).trim();
+  if (!/^[+-]?\d+$/.test(text)) return null;
+  const n = Number(text);
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 /** Igual que parseIntCell pero tolera decimales redondeando. */
 export function parseNumberCell(v: unknown): number | null {
   if (v == null || v === '') return null;
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  const n = Number(String(v).trim());
+  const text = String(v).trim();
+  if (!text) return null;
+  const n = Number(text);
   return Number.isFinite(n) ? n : null;
 }
