@@ -40,7 +40,7 @@ Deno.serve(async (req: Request) => {
   if (password.length < 6) return json({ error: "La contrasena debe tener al menos 6 caracteres" }, 400);
   // Nombre visible obligatorio: nunca se usa el email como nombre visible.
   if (!displayName) return json({ error: "El nombre visible es obligatorio" }, 400);
-  if (!/^AH[A-Z0-9]{6,10}$/i.test(body.inviteCode ?? "")) {
+  if (!/^AH[A-Z0-9]{6,10}$/.test(inviteCode)) {
     return json({ error: "Formato de codigo de invitacion invalido" }, 400);
   }
 
