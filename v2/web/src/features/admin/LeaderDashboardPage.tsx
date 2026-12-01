@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { publicDb, edgeCallAuthed } from '../../lib/api';
 import { colors } from '../../theme';
 import { formatDate } from '../../lib/format';
 import AdminGate from '../../components/AdminGate';
 import Button from '../../components/Button';
 import { Input, Select, TextArea } from '../../components/Field';
-import Badge from '../../components/Badge';
+import { VerificationBadge } from '../../components/Badge';
 import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
 import SortExplainer from '../../components/SortExplainer';
-import { useAdmin } from '../../lib/admin';
-import { generateInviteCode } from '../../lib/invites';
+import { useAdmin, isLeaderBlocked, isStaffRole } from '../../lib/admin';
+import { VERIFICATION_BLOCKED_MSG, BLOCKED_ACTIONS_TEXT } from '../../lib/verification';
+import { uploadEvidenceFiles } from '../../lib/image';
 import PlayerNotes from '../../components/PlayerNotes';
 import { fetchAllRows, makeBayesScorer, compareBy, getSavedSortMode, saveSortMode, SORT_MODES, type SortMode } from '../../lib/ranking';
 import { fetchMatchTypes, internalTypeIdsCached, notInValue, useMatchTypes, selectableTypes, MatchTypeBadge } from '../../lib/matchTypes';
 
-interface Alliance { id: string; name: string; tag: string | null; description: string | null }
+interface Alliance { id: string; name: string; tag: string | null; description: string | null; verification_status: string | null }
 interface MembershipReq { id: string; player_id: number; requested_at: string }
 interface Player { id: number; current_username: string }
 interface MemberStat { player: Player; kd: number; kills: number; deaths: number; games: number; score: number; membershipId?: string }
@@ -43,6 +44,9 @@ function LeaderDashboard() {
   const navigate = useNavigate();
   const isLeader = admin?.role === 'alliance_leader' || admin?.role === 'superadmin' || admin?.role === 'event_admin';
   const myAllianceId = admin?.alliance_id || null;
+  // Permisos sensibles bloqueados hasta certificacion (staff nunca se bloquea).
+  const blocked = isLeaderBlocked(admin);
+  const isStaff = isStaffRole(admin?.role);
 
   const [alliance, setAlliance] = useState<Alliance | null>(null);
   const [tab, setTab] = useState<'members' | 'requests' | 'rankings' | 'duels' | 'matches'>('members');
@@ -68,47 +72,103 @@ function LeaderDashboard() {
   const [cmType, setCmType] = useState('internal');
   const [busy, setBusy] = useState(false);
   const [noteMember, setNoteMember] = useState<MemberStat | null>(null);
-  // Invitacion de oficial/co-lider: el lider elige un miembro de la lista y
-  // se genera un codigo (admin_invites, role officer/co_leader). El jugador
-  // invitado ve la notificacion con el codigo ya llenado en /registro/oficial.
+  // Nombrar colider/oficial SIN codigo de invitacion (auto-registro):
+  // el lider elige un miembro ya aprobado, le pone un titulo libre y el
+  // miembro tiene que aceptar desde su cuenta. Sin aceptar (sin
+  // auth_user_id), es solo un titulo en la lista, sin permisos.
   const [officerIds, setOfficerIds] = useState<Set<number>>(new Set());
-  const [inviteMember, setInviteMember] = useState<MemberStat | null>(null);
-  const [inviteRole, setInviteRole] = useState<'officer' | 'co_leader'>('officer');
-  const [inviteResult, setInviteResult] = useState<{ code: string; url: string; role: string; name: string } | null>(null);
+  const [pendingOfficerIds, setPendingOfficerIds] = useState<Set<number>>(new Set());
+  const [nominateMember, setNominateMember] = useState<MemberStat | null>(null);
+  const [nominateRole, setNominateRole] = useState<'officer' | 'co_leader'>('officer');
+  const [nominateTitle, setNominateTitle] = useState('');
+  // Pedir certificacion: evidencia (capturas) + nota. Subir evidencia NO
+  // desbloquea nada; solo abre la solicitud para el admin.
+  const [certOpen, setCertOpen] = useState(false);
+  const [certNotes, setCertNotes] = useState('');
+  const [certFiles, setCertFiles] = useState<File[]>([]);
+  const [certClaimOpen, setCertClaimOpen] = useState(false);
+  const [claimOpen, setClaimOpen] = useState(false);
 
   const loadOfficers = useCallback(async () => {
     if (!myAllianceId) return;
     try {
       const { data } = await publicDb.from('alliance_officers')
-        .select('player_id').eq('alliance_id', myAllianceId).eq('is_active', true);
-      setOfficerIds(new Set(((data ?? []) as { player_id: number }[]).map((o) => o.player_id)));
+        .select('player_id, is_active, auth_user_id').eq('alliance_id', myAllianceId);
+      const rows = ((data ?? []) as { player_id: number; is_active: boolean; auth_user_id: string | null }[]);
+      setOfficerIds(new Set(rows.filter((o) => o.is_active && o.auth_user_id).map((o) => o.player_id)));
+      setPendingOfficerIds(new Set(rows.filter((o) => !o.is_active || !o.auth_user_id).map((o) => o.player_id)));
     } catch (e) { console.error('[LeaderDashboard] Error cargando oficiales:', e); }
   }, [myAllianceId]);
 
-  async function inviteOfficer() {
-    if (!inviteMember || !myAllianceId) return;
+  const loadClaims = useCallback(async () => {
+    if (!myAllianceId) return;
+    try {
+      const { data } = await publicDb.from('alliance_claims')
+        .select('id, type, status').eq('target_alliance_id', myAllianceId)
+        .in('status', ['open', 'under_review']);
+      const rows = ((data ?? []) as { type: string; status: string }[]);
+      setClaimOpen(rows.length > 0);
+      setCertClaimOpen(rows.some((r) => r.type === 'certification'));
+    } catch { /* sin reclamos visibles si RLS no deja */ }
+  }, [myAllianceId]);
+
+  async function nominateOfficer() {
+    if (!nominateMember || !myAllianceId) return;
     setBusy(true);
     try {
       const { data: sessData } = await publicDb.auth.getSession();
-      const code = generateInviteCode();
-      const { error } = await publicDb.from('admin_invites').insert({
-        code,
-        role: inviteRole,
+      const { error } = await publicDb.from('alliance_officers').insert({
         alliance_id: myAllianceId,
-        player_id: inviteMember.player.id,
-        created_by: sessData.session?.user.id,
-        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        player_id: nominateMember.player.id,
+        role: nominateRole,
+        display_title: nominateTitle.trim() || null,
+        appointed_by: sessData.session?.user.id,
+        is_active: false,
+        auth_user_id: null,
       });
       if (error) throw error;
-      setInviteResult({
-        code,
-        url: `/registro/oficial?code=${code}`,
-        role: inviteRole,
-        name: inviteMember.player.current_username || `#${inviteMember.player.id}`,
-      });
-      setInviteMember(null);
+      // Auditoria best-effort (la RLS permite insert a admins activos).
+      try {
+        await publicDb.from('admin_audit_log').insert({
+          actor_id: sessData.session?.user.id,
+          actor_name: admin?.display_name ?? null,
+          action: 'officer_nominated',
+          table_name: 'alliance_officers',
+          row_id: String(nominateMember.player.id),
+          new_data: { alliance_id: myAllianceId, player_id: nominateMember.player.id, role: nominateRole, display_title: nominateTitle.trim() || null },
+        });
+      } catch { /* la auditoria no tumba el nombramiento */ }
+      showToast(`${nominateMember.player.current_username || '#' + nominateMember.player.id} nombrado como ${nominateTitle.trim() || (nominateRole === 'co_leader' ? 'co-líder' : 'oficial')}. Tiene que aceptar desde su cuenta para tener permisos.`);
+      setNominateMember(null);
+      setNominateTitle('');
+      await loadOfficers();
     } catch (e: any) {
-      showToast(e.message || 'Error creando la invitación');
+      showToast(e.message || 'Error nombrando al oficial');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestCertification() {
+    if (!myAllianceId) return;
+    setBusy(true);
+    try {
+      let evidenceUrls: string[] = [];
+      if (certFiles.length > 0) {
+        evidenceUrls = await uploadEvidenceFiles(certFiles.slice(0, 4), 'claims');
+      }
+      await edgeCallAuthed('alliance-claims', {
+        action: 'request_certification',
+        evidence_urls: evidenceUrls,
+        notes: certNotes.trim(),
+      });
+      showToast('Solicitud de certificación enviada. El admin la revisará; subir evidencia no desbloquea nada por sí sola.');
+      setCertOpen(false);
+      setCertNotes('');
+      setCertFiles([]);
+      await loadClaims();
+    } catch (e: any) {
+      showToast('Error: ' + (e.message || e));
     } finally {
       setBusy(false);
     }
@@ -271,7 +331,8 @@ function LeaderDashboard() {
     loadDuels();
     loadAllianceMatches();
     loadOfficers();
-  }, [isLeader, myAllianceId, loadAllianceData, loadPendingRequests, loadMembers, loadDuels, loadAllianceMatches, loadOfficers]);
+    loadClaims();
+  }, [isLeader, myAllianceId, loadAllianceData, loadPendingRequests, loadMembers, loadDuels, loadAllianceMatches, loadOfficers, loadClaims]);
 
   useEffect(() => {
     if (tab === 'rankings' && members) loadAllianceRankings();
@@ -279,6 +340,8 @@ function LeaderDashboard() {
 
   async function kickMember(m: MemberStat) {
     if (!myAllianceId || !m.membershipId) return;
+    // Expulsar es permiso sensible: bloqueado hasta certificacion.
+    if (blocked) { showToast(VERIFICATION_BLOCKED_MSG); return; }
     const name = m.player.current_username || `#${m.player.id}`;
     if (!window.confirm(`¿Expulsar a ${name} de la alianza?`)) return;
     try {
@@ -384,7 +447,29 @@ function LeaderDashboard() {
           <div style={{ fontSize: 40, marginBottom: 8 }}>🚩</div>
           <h1 style={{ fontSize: 26, margin: 0 }}>{alliance?.name || 'Mi Alianza'}</h1>
           <p style={{ color: colors.muted, margin: '6px 0 0' }}>[{alliance?.tag || '---'}] {alliance?.description || ''}</p>
+          <div style={{ marginTop: 10, display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <VerificationBadge status={alliance?.verification_status ?? admin?.verification_status} claimOpen={claimOpen} />
+          </div>
         </div>
+
+        {blocked && !isStaff && (
+          <div style={{
+            background: 'rgba(255,193,7,0.08)', border: `1px solid ${colors.warning}55`,
+            borderRadius: 12, padding: '14px 16px', marginBottom: 20, fontSize: 13,
+          }}>
+            <strong style={{ color: colors.warning }}>⚠ Tu alianza está sin verificar.</strong>
+            <p style={{ margin: '6px 0 10px' }}>{BLOCKED_ACTIONS_TEXT}</p>
+            <p style={{ margin: '0 0 10px', color: colors.muted }}>
+              Lo que sí puedes desde ya: ver el panel y los miembros, crear partidas, invitar
+              jugadores, aprobar y rechazar solicitudes, editar el perfil y nombrar colíderes.
+            </p>
+            {certClaimOpen ? (
+              <span style={{ color: colors.info, fontWeight: 700 }}>⏳ Solicitud de certificación en revisión por el admin.</span>
+            ) : (
+              <Button style={{ fontSize: 12 }} onClick={() => setCertOpen(true)}>📷 Pedir certificación / Subir evidencia</Button>
+            )}
+          </div>
+        )}
 
         {error && <div style={{ color: colors.danger, marginBottom: 12 }}>{error}</div>}
         {toast && <div style={{ background: colors.success + '20', color: colors.success, padding: '10px 14px', borderRadius: 8, marginBottom: 12 }}>{toast}</div>}
@@ -423,12 +508,25 @@ function LeaderDashboard() {
                 <div className="ah-member-actions">
                   <Link to={`/jugador/${m.player.id}`} title="Ver perfil" className="ah-member-action">👤 Perfil</Link>
                   <button onClick={() => setNoteMember(m)} title="Nota interna (privada, con registro)" className="ah-member-action">📝 Nota</button>
-                  <Link to={`/alianza/sanciones?prefill_player=${m.player.id}`} title="Poner strike" className="ah-member-action">⚡ Strike</Link>
-                  <Link to="/reportar" title="Reportar a plataforma" className="ah-member-action">🚩 Reportar</Link>
-                  {!officerIds.has(m.player.id) && (
-                    <button onClick={() => { setInviteRole('officer'); setInviteMember(m); }} title="Invitar como oficial / co-líder" className="ah-member-action">🎖 Oficial</button>
+                  {blocked ? (
+                    <span title={VERIFICATION_BLOCKED_MSG} className="ah-member-action" style={{ opacity: 0.45, cursor: 'not-allowed' }}>⚡ Strike 🔒</span>
+                  ) : (
+                    <Link to={`/alianza/sanciones?prefill_player=${m.player.id}`} title="Poner strike" className="ah-member-action">⚡ Strike</Link>
                   )}
-                  <button onClick={() => kickMember(m)} title="Expulsar de la alianza" className="ah-member-action danger">✗ Expulsar</button>
+                  <Link to="/reportar" title="Reportar a plataforma" className="ah-member-action">🚩 Reportar</Link>
+                  {!officerIds.has(m.player.id) && !pendingOfficerIds.has(m.player.id) && (
+                    <button onClick={() => { setNominateRole('officer'); setNominateTitle(''); setNominateMember(m); }} title="Nombrar como oficial / co-líder (sin código; tiene que aceptar)" className="ah-member-action">🎖 Oficial</button>
+                  )}
+                  {pendingOfficerIds.has(m.player.id) && (
+                    <span title="Nombramiento pendiente de aceptación" className="ah-member-action" style={{ opacity: 0.7 }}>⏳ Pendiente</span>
+                  )}
+                  <button
+                    onClick={() => kickMember(m)}
+                    disabled={blocked}
+                    title={blocked ? VERIFICATION_BLOCKED_MSG : 'Expulsar de la alianza'}
+                    className="ah-member-action danger"
+                    style={blocked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+                  >✗ Expulsar{blocked ? ' 🔒' : ''}</button>
                 </div>
               </div>
             ))}
@@ -552,42 +650,61 @@ function LeaderDashboard() {
           </div>
         )}
 
-        {inviteMember && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }} onClick={() => setInviteMember(null)}>
+        {nominateMember && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }} onClick={() => setNominateMember(null)}>
             <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 16, padding: 24, maxWidth: 460, width: '100%' }} onClick={(e) => e.stopPropagation()}>
-              <h3 style={{ marginTop: 0, color: colors.text }}>🎖 Invitar como oficial — {inviteMember.player.current_username}</h3>
+              <h3 style={{ marginTop: 0, color: colors.text }}>🎖 Nombrar oficial — {nominateMember.player.current_username}</h3>
               <p style={{ fontSize: 13, color: colors.muted, marginTop: -6 }}>
-                Se genera un código de invitación (válido 7 días). El jugador lo verá como
-                notificación al entrar con su cuenta y completará el registro con el código ya puesto.
+                Sin código de invitación: el miembro tiene que aceptar desde su cuenta para crear
+                su cuenta de oficial y tener permisos. Sin aceptar, es solo un título en la lista.
+                Sin máximo de colíderes; el título es libre y no cambia los permisos.
               </p>
               <label style={labelStyle}>Rol delegado</label>
-              <Select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'officer' | 'co_leader')}>
+              <Select value={nominateRole} onChange={(e) => setNominateRole(e.target.value as 'officer' | 'co_leader')}>
                 <option value="officer">🎖 Oficial — ver miembros/sanciones, notas, reportar</option>
                 <option value="co_leader">⭐ Co-líder — además crear partidas, expulsar e invitar oficiales</option>
               </Select>
+              <label style={labelStyle}>Título libre (visible)</label>
+              <Input
+                value={nominateTitle}
+                onChange={(e) => setNominateTitle(e.target.value)}
+                maxLength={40}
+                style={inputStyle}
+                placeholder={nominateRole === 'co_leader' ? 'Ej: Comandante, Supervisor…' : 'Ej: Oficial de reclutamiento…'}
+              />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-                <Button variant="ghost" onClick={() => setInviteMember(null)}>Cancelar</Button>
-                <Button onClick={inviteOfficer} disabled={busy}>{busy ? 'Generando…' : 'Generar invitación'}</Button>
+                <Button variant="ghost" onClick={() => setNominateMember(null)}>Cancelar</Button>
+                <Button onClick={nominateOfficer} disabled={busy}>{busy ? 'Nombrando…' : 'Nombrar'}</Button>
               </div>
             </div>
           </div>
         )}
 
-        {inviteResult && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }} onClick={() => setInviteResult(null)}>
-            <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 16, padding: 24, maxWidth: 520, width: '100%' }} onClick={(e) => e.stopPropagation()}>
-              <h3 style={{ marginTop: 0, color: colors.text }}>✅ Invitación creada — {inviteResult.name}</h3>
-              <p style={{ fontSize: 13, color: colors.muted }}>
-                Rol: <b>{inviteResult.role === 'co_leader' ? '⭐ Co-líder' : '🎖 Oficial'}</b>. El jugador la verá como notificación al entrar a la app.
-                También puedes compartirle el enlace directo:
+        {certOpen && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }} onClick={() => setCertOpen(false)}>
+            <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 16, padding: 24, maxWidth: 520, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ marginTop: 0, color: colors.text }}>📷 Pedir certificación</h3>
+              <p style={{ fontSize: 13, color: colors.muted, marginTop: -6 }}>
+                Sube capturas del juego donde se vea la alianza, el líder y el tag, o un enlace a
+                tu perfil. <strong>Subir evidencia no desbloquea nada por sí sola</strong>: solo le
+                da al admin algo que mirar para certificarte.
               </p>
-              <div style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 8, padding: '10px 12px', fontSize: 13, wordBreak: 'break-all', color: colors.text }}>
-                {inviteResult.url}
-              </div>
-              <p style={{ fontSize: 12, color: colors.muted }}>Código: <b style={{ color: colors.accent }}>{inviteResult.code}</b> · válido 7 días</p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <Button variant="ghost" onClick={() => setInviteResult(null)}>Cerrar</Button>
-                <Button onClick={() => { navigator.clipboard?.writeText('https://alliancehub.app' + inviteResult.url).catch(() => {}); showToast('Enlace copiado'); }}>📋 Copiar enlace</Button>
+              <label style={labelStyle}>Nota para el admin (opcional)</label>
+              <TextArea value={certNotes} onChange={(e) => setCertNotes(e.target.value)} rows={2} style={inputStyle} placeholder="Ej: soy el líder en el juego, tag LGA…" />
+              <label style={labelStyle}>Capturas (máx. 4)</label>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => setCertFiles(Array.from(e.target.files || []).slice(0, 4))}
+                style={{ ...inputStyle, padding: 8 }}
+              />
+              {certFiles.length > 0 && (
+                <p style={{ fontSize: 12, color: colors.muted, marginTop: -6 }}>{certFiles.map((f) => f.name).join(', ')}</p>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+                <Button variant="ghost" onClick={() => setCertOpen(false)}>Cancelar</Button>
+                <Button onClick={requestCertification} disabled={busy}>{busy ? 'Enviando…' : 'Enviar solicitud'}</Button>
               </div>
             </div>
           </div>

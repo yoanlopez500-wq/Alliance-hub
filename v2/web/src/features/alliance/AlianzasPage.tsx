@@ -7,10 +7,12 @@ import { colors, styles } from '../../theme';
 import DataTable from '../../components/DataTable';
 import Reveal from '../../components/Reveal';
 import PrestigeBadge from '../../components/PrestigeBadge';
+import { VerificationBadge } from '../../components/Badge';
 import type { PrestigeDefinition } from '../../lib/prestige';
 
 type Alliance = {
   id: string; name: string; tag: string; description: string | null;
+  verification_status: string | null;
   member_count?: number | null;
   profile?: { accent_color?: string; welcome_text?: string | null } | null;
 };
@@ -32,10 +34,14 @@ export default function AlianzasPage() {
   const { data: alliances, loading, error } = useApi<Alliance[]>(async () => {
     const { data, error: e } = await publicDb
       .from('alliances')
-      .select('id, name, tag, description, profile')
+      .select('id, name, tag, description, profile, verification_status')
       .order('name');
     if (e) throw new Error(e.message);
-    return data as Alliance[];
+    // Si hay parecidas, la verificada primero: que nadie confunda un
+    // duplicado sin verificar con la oficial.
+    return ((data as Alliance[]) ?? []).sort((a, b) =>
+      (a.verification_status === 'verified' ? 0 : 1) - (b.verification_status === 'verified' ? 0 : 1)
+      || a.name.localeCompare(b.name));
   }, []);
 
   // Prestigios desbloqueados por alianza (evaluados en vivo). El directorio es pequeno;
@@ -115,6 +121,12 @@ export default function AlianzasPage() {
           Directorio público: toca una alianza para ver su perfil, tablón, reglamento y miembros.
           {playerId && ' Puedes solicitar entrada a la que quieras desde aquí.'}
         </p>
+        <p style={{ color: colors.muted, marginTop: -8, fontSize: 13 }}>
+          ¿Eres líder de una alianza?{' '}
+          <Link to="/registro/lider-directo" style={{ color: colors.accent, fontWeight: 700 }}>
+            Crea tu cuenta de líder sin invitación →
+          </Link>
+        </p>
       </Reveal>
       {error && <p style={{ color: colors.danger }}>{error}</p>}
       {joinError && <p style={{ color: colors.danger }}>{joinError}</p>}
@@ -128,10 +140,13 @@ export default function AlianzasPage() {
             {
               key: 'name', header: 'Alianza',
               render: (a) => (
-                <Link to={`/alianzas/${a.id}`} onClick={(e) => e.stopPropagation()}
-                  style={{ color: a.profile?.accent_color ?? colors.accent, fontWeight: 700, textDecoration: 'none' }}>
-                  {a.name} <span style={{ color: colors.muted, fontWeight: 500 }}>[{a.tag}]</span>
-                </Link>
+                <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Link to={`/alianzas/${a.id}`} onClick={(e) => e.stopPropagation()}
+                    style={{ color: a.profile?.accent_color ?? colors.accent, fontWeight: 700, textDecoration: 'none' }}>
+                    {a.name} <span style={{ color: colors.muted, fontWeight: 500 }}>[{a.tag}]</span>
+                  </Link>
+                  <VerificationBadge status={a.verification_status} />
+                </span>
               ),
             },
             {

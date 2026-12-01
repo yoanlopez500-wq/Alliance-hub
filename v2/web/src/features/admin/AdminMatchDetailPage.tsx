@@ -126,7 +126,11 @@ function MatchDetail() {
   const matchTypeScope = match ? matchTypes.find((t) => t.id === match.match_type)?.scope : undefined;
   const isInternal = !!matchTypeScope && matchTypeScope !== 'global';
   // Puede tocar resultados/ganadores: staff siempre; liderazgo solo en internas.
-  const canTouchResults = staff || (canManage && isInternal);
+  // Un lider SIN certificar no toca resultados certificados aunque la partida
+  // sea suya e interna (auto-registro, 30 nov 2026). Staff y oficiales
+  // mantienen su frontera actual; el RLS hace el refuerzo fino.
+  const leaderVerified = !admin || admin.role !== 'alliance_leader' || admin.verification_status === 'verified';
+  const canTouchResults = staff || (canManage && isInternal && leaderVerified);
   // Inscripciones: staff siempre; el lider (fila admin_users) en las de su
   // alianza; el co-lider oficial solo en internas (misma frontera que el RLS).
   const canEditRegs = staff || isLeaderOfMatch || (isOfficerOfMatch && isInternal);
@@ -417,7 +421,7 @@ function MatchDetail() {
   // ---- Results CRUD + CSV ----
   async function saveResult(e: React.FormEvent<HTMLFormElement>, existing?: Result) {
     e.preventDefault();
-    if (!canTouchResults) { say(staff ? 'Sin permiso' : 'Los resultados de partidas globales solo los edita el staff'); return; }
+    if (!canTouchResults) { say(!leaderVerified ? 'Tu cuenta de líder no está certificada: los resultados certificados solo los edita el staff o un líder certificado' : staff ? 'Sin permiso' : 'Los resultados de partidas globales solo los edita el staff'); return; }
     const fd = new FormData(e.currentTarget);
     const pid = existing ? existing.player_id : parseInt(String(fd.get('player_id')), 10);
     const kills = parseInt(String(fd.get('kills') || '0')) || 0;
@@ -434,7 +438,7 @@ function MatchDetail() {
     loadResults();
   }
   async function deleteResult(r: Result) {
-    if (!canTouchResults) { say(staff ? 'Sin permiso' : 'Los resultados de partidas globales solo los edita el staff'); return; }
+    if (!canTouchResults) { say(!leaderVerified ? 'Tu cuenta de líder no está certificada: los resultados certificados solo los edita el staff o un líder certificado' : staff ? 'Sin permiso' : 'Los resultados de partidas globales solo los edita el staff'); return; }
     if (!window.confirm(`Eliminar el resultado del jugador ${r.player_id}?`)) return;
     const { error } = await publicDb.from('match_results').delete().eq('id', r.id);
     if (error) say('Error: ' + error.message); else { say('Resultado eliminado'); loadResults(); }
@@ -503,6 +507,7 @@ function MatchDetail() {
   }
   async function confirmCsvImport() {
     if (!csvRows?.length) return;
+    if (!canTouchResults) { say(!leaderVerified ? 'Tu cuenta de líder no está certificada: los resultados certificados solo los edita el staff o un líder certificado' : 'Sin permiso para importar resultados'); return; }
     try {
       for (const r of csvRows) {
         const kd = r.deaths > 0 ? r.kills / r.deaths : r.kills;
@@ -538,6 +543,7 @@ function MatchDetail() {
   // ---- Ganadores ----
   async function saveWinners() {
     if (!winnerPicks.length) { say('Selecciona al menos un ganador'); return; }
+    if (!canTouchResults) { say(!leaderVerified ? 'Tu cuenta de líder no está certificada: los resultados certificados solo los edita el staff o un líder certificado' : 'Sin permiso'); return; }
     try {
       for (let i = 0; i < winnerPicks.length; i++) {
         const { error } = await publicDb.from('match_winners').upsert(

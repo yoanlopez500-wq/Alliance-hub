@@ -10,6 +10,7 @@ import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
 import Reveal from '../../components/Reveal';
 import PushToggle from '../../components/PushToggle';
+import { VerificationBadge } from '../../components/Badge';
 
 type Match = {
   id: string; name: string; status: string; match_type: string | null;
@@ -20,7 +21,7 @@ type MatchRequest = {
   id: string; name: string; description: string | null; match_type: string | null;
   max_players: number | null; status: string; created_at: string;
 };
-type Alliance = { id: string; name: string; tag: string };
+type Alliance = { id: string; name: string; tag: string; verification_status: string | null };
 type ExternalGame = {
   id: string; title: string; subtitle: string; description: string;
   contact_url: string; start_date: string | null; end_date: string | null;
@@ -55,7 +56,7 @@ export default function DashboardPage() {
   const { data, loading, error, reload } = useApi<{ matches: Match[]; alliances: Alliance[]; requests: MatchRequest[]; externals: ExternalGame[] }>(async () => {
     const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }] = await Promise.all([
       publicDb.from('public_matches_view').select('id, name, status, match_type, category, alliance_id, max_players, created_at').order('created_at', { ascending: false }).limit(50),
-      publicDb.from('alliances').select('id, name, tag'),
+      publicDb.from('alliances').select('id, name, tag, verification_status'),
       publicDb.from('public_match_requests_view').select('*').order('created_at', { ascending: false }).limit(20),
       // Torneo aliado Batallon Supremay: republicado via partner-game-sync.
       publicDb.from('external_games').select('id, title, subtitle, description, contact_url, start_date, end_date')
@@ -139,6 +140,11 @@ export default function DashboardPage() {
                   {m._fromAlliance && <span style={badgeStyle('rgba(79,195,247,0.15)', colors.info)}>DE TU ALIANZA</span>}
                 </div>
                 <h3 style={{ color: colors.text, margin: '0 0 4px' }}>{m.name}{al ? ` [${al.tag}]` : ''}</h3>
+                {al && (
+                  <div style={{ marginBottom: 4 }}>
+                    <VerificationBadge status={al.verification_status} />
+                  </div>
+                )}
                 <p style={{ color: colors.muted, fontSize: 12, margin: 0 }}>{formatDate(m.created_at)} | Max: {m.max_players ?? '-'}</p>
               </Link>
             </Reveal>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { publicDb } from '../../lib/api';
+import { publicDb, edgeCallAuthed } from '../../lib/api';
 import { colors } from '../../theme';
 import { formatDate } from '../../lib/format';
 import AdminGate from '../../components/AdminGate';
@@ -7,6 +7,7 @@ import Button from '../../components/Button';
 import { Select, TextArea } from '../../components/Field';
 import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
+import { VerificationBadge } from '../../components/Badge';
 import { useAdmin } from '../../lib/admin';
 import { generateInviteCode } from '../../lib/invites';
 
@@ -31,6 +32,40 @@ interface LeaderInvite {
   player_id: number;
   used: boolean;
   expires_at: string | null;
+}
+
+// Cola de certificacion + reclamos (auto-registro, 30 nov 2026). Reutiliza
+// esta pagina como cola unica del staff: solicitudes clasicas, lideres sin
+// certificar y reclamos de usurpacion/duplicado con su evidencia.
+interface PendingLeader {
+  id: string;
+  display_name: string | null;
+  supremacy_player_id: number | null;
+  alliance_id: string | null;
+  verification_status: string | null;
+}
+
+interface AllianceClaim {
+  id: string;
+  claimant_alliance_id: string;
+  target_alliance_id: string;
+  claimant_user_id: string;
+  type: string;
+  status: string;
+  evidence_urls: string[] | null;
+  notes: string | null;
+  resolution: string | null;
+  created_at: string;
+}
+
+interface SimilarityFlag {
+  id: string;
+  alliance_id: string;
+  similar_to_alliance_id: string;
+  level: string;
+  reason: string | null;
+  status: string;
+  created_at: string;
 }
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
@@ -73,6 +108,120 @@ function LeaderRequests() {
   const [rejectReason, setRejectReason] = useState('');
   const [inviteModal, setInviteModal] = useState<{ alliance: string; player: string; code: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Colas de certificacion y reclamos.
+  const [queueTab, setQueueTab] = useState<'requests' | 'certification' | 'claims'>('requests');
+  const [pendingLeaders, setPendingLeaders] = useState<PendingLeader[] | null>(null);
+  const [allianceNames, setAllianceNames] = useState<Record<string, { name: string; tag: string | null; verification_status: string | null }>>({});
+  const [claims, setClaims] = useState<AllianceClaim[] | null>(null);
+  const [flags, setFlags] = useState<SimilarityFlag[] | null>(null);
+  const [resolveTarget, setResolveTarget] = useState<AllianceClaim | null>(null);
+  const [resolveDecision, setResolveDecision] = useState<'approved' | 'rejected' | 'under_review'>('approved');
+  const [resolveNotes, setResolveNotes] = useState('');
+
+  const loadCertification = useCallback(async () => {
+    try {
+      const { data: leaders } = await publicDb.from('admin_users')
+        .select('id, display_name, supremacy_player_id, alliance_id, verification_status')
+        .eq('role', 'alliance_leader')
+        .eq('status', 'active')
+        .neq('verification_status', 'verified')
+        .order('display_name');
+      setPendingLeaders((leaders as PendingLeader[]) ?? []);
+      const { data: als } = await publicDb.from('alliances').select('id, name, tag, verification_status');
+      const map: Record<string, { name: string; tag: string | null; verification_status: string | null }> = {};
+      ((als as { id: string; name: string; tag: string | null; verification_status: string | null }[]) || [])
+        .forEach((a) => { map[a.id] = { name: a.name, tag: a.tag, verification_status: a.verification_status }; });
+      setAllianceNames(map);
+    } catch (e: any) {
+      setError(e.message || 'Error cargando certificación');
+      setPendingLeaders([]);
+    }
+  }, []);
+
+  const loadClaims = useCallback(async () => {
+    try {
+      const [c, f] = await Promise.all([
+        publicDb.from('alliance_claims').select('*').order('created_at', { ascending: false }),
+        publicDb.from('alliance_similarity_flags').select('*').eq('status', 'pending').order('created_at', { ascending: false }),
+      ]);
+      setClaims((c.data as AllianceClaim[]) ?? []);
+      setFlags((f.data as SimilarityFlag[]) ?? []);
+      const { data: als } = await publicDb.from('alliances').select('id, name, tag, verification_status');
+      setAllianceNames((prev) => {
+        const map = { ...prev };
+        ((als as { id: string; name: string; tag: string | null; verification_status: string | null }[]) || [])
+          .forEach((a) => { map[a.id] = { name: a.name, tag: a.tag, verification_status: a.verification_status }; });
+        return map;
+      });
+    } catch (e: any) {
+      setError(e.message || 'Error cargando reclamos');
+      setClaims([]);
+      setFlags([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (queueTab === 'certification') loadCertification();
+    if (queueTab === 'claims') loadClaims();
+  }, [queueTab, loadCertification, loadClaims]);
+
+  async function certifyLeader(allianceId: string, adminUserId: string, decision: 'verified' | 'rejected') {
+    if (!canWrite) { showToast('No tienes permisos para esta acción'); return; }
+    if (decision === 'verified' && !window.confirm('¿Certificar a este líder? Se desbloquean sus permisos sensibles.')) return;
+    setBusy(true);
+    try {
+      await edgeCallAuthed('alliance-claims', { action: 'certify_leader', alliance_id: allianceId, admin_user_id: adminUserId, decision });
+      showToast(decision === 'verified' ? 'Líder certificado.' : 'Certificación rechazada.');
+      await loadCertification();
+    } catch (e: any) {
+      showToast('Error: ' + (e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmResolveClaim() {
+    if (!canWrite) { showToast('No tienes permisos para esta acción'); return; }
+    if (!resolveTarget) return;
+    const claim = resolveTarget;
+    setResolveTarget(null);
+    setBusy(true);
+    try {
+      await edgeCallAuthed('alliance-claims', {
+        action: 'resolve_claim',
+        claim_id: claim.id,
+        decision: resolveDecision,
+        resolution: resolveNotes.trim(),
+      });
+      showToast('Reclamo resuelto.');
+      setResolveNotes('');
+      await loadClaims();
+    } catch (e: any) {
+      showToast('Error: ' + (e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewFlag(flagId: string, decision: 'reviewed' | 'dismissed') {
+    if (!canWrite) { showToast('No tienes permisos para esta acción'); return; }
+    setBusy(true);
+    try {
+      await edgeCallAuthed('alliance-claims', { action: 'review_flag', flag_id: flagId, decision });
+      showToast(decision === 'dismissed' ? 'Parecido descartado.' : 'Parecido marcado como revisado.');
+      await loadClaims();
+    } catch (e: any) {
+      showToast('Error: ' + (e.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function allianceLabel(id: string): string {
+    const a = allianceNames[id];
+    return a ? `${a.name} [${a.tag ?? '-'}]` : id.slice(0, 8);
+  }
 
   const canWrite = admin?.role === 'superadmin' || admin?.role === 'event_admin';
 
@@ -242,21 +391,138 @@ function LeaderRequests() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
           <h1 style={{ fontSize: 28, margin: '0 0 4px' }}>Solicitudes de Liderazgo</h1>
-          <p style={{ color: colors.muted, margin: 0 }}>Aprueba o rechaza solicitudes de nuevos líderes de alianza</p>
+          <p style={{ color: colors.muted, margin: 0 }}>Solicitudes clásicas, certificación de líderes auto-registrados y reclamos de usurpación</p>
         </div>
-        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ minWidth: 180 }}>
-          <option value="all">Todas</option>
-          <option value="pending">Pendientes</option>
-          <option value="under_review">En revisión</option>
-          <option value="approved">Aprobadas</option>
-          <option value="rejected">Rechazadas</option>
-        </Select>
+        {queueTab === 'requests' && (
+          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ minWidth: 180 }}>
+            <option value="all">Todas</option>
+            <option value="pending">Pendientes</option>
+            <option value="under_review">En revisión</option>
+            <option value="approved">Aprobadas</option>
+            <option value="rejected">Rechazadas</option>
+          </Select>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 4, margin: '16px 0', flexWrap: 'wrap', borderBottom: `1px solid ${colors.border}` }}>
+        {([
+          ['requests', '📨 Solicitudes'],
+          ['certification', '✅ Certificación'],
+          ['claims', '🚩 Reclamos y parecidos'],
+        ] as [typeof queueTab, string][]).map(([t, label]) => (
+          <button key={t} onClick={() => setQueueTab(t)} style={{
+            background: 'none', border: 'none', cursor: 'pointer', padding: '8px 14px', fontSize: 13, fontWeight: 700,
+            color: queueTab === t ? colors.accent : colors.muted,
+            borderBottom: `2px solid ${queueTab === t ? colors.accent : 'transparent'}`,
+            marginBottom: -1,
+          }}>{label}</button>
+        ))}
       </div>
 
       {error && <div style={{ color: colors.danger, margin: '12px 0' }}>{error}</div>}
       {toast && <div style={{ background: colors.success + '20', color: colors.success, padding: '10px 14px', borderRadius: 8, margin: '12px 0' }}>{toast}</div>}
       {busy && <Loader label="Procesando…" />}
 
+      {queueTab === 'certification' && (
+        pendingLeaders === null ? <Loader /> : pendingLeaders.length === 0 ? (
+          <EmptyState message="No hay líderes pendientes de certificar." />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
+            {pendingLeaders.map((l) => (
+              <div key={l.id} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 16 }}>{l.display_name || 'Líder sin nombre'}</h3>
+                    <p style={{ fontSize: 13, color: colors.accent, margin: '2px 0 0', fontWeight: 700 }}>
+                      {l.alliance_id ? allianceLabel(l.alliance_id) : 'Sin alianza'}
+                    </p>
+                  </div>
+                  <VerificationBadge status={l.verification_status} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <div style={kvStyle}><span style={{ color: colors.muted }}>ID Jugador:</span> <span style={{ fontFamily: 'monospace' }}>{l.supremacy_player_id ?? '—'}</span></div>
+                  <div style={kvStyle}><span style={{ color: colors.muted }}>Alianza:</span> {l.alliance_id ? (allianceNames[l.alliance_id]?.verification_status === 'verified' ? 'Verificada' : 'Sin verificar') : '—'}</div>
+                </div>
+                <p style={{ fontSize: 12, color: colors.muted, margin: 0 }}>
+                  Certificar desbloquea los permisos sensibles (expulsar, resultados certificados,
+                  strikes, reglas, anuncios, códigos, transferencia). Antes de certificar, revisa
+                  la evidencia de su solicitud y que no haya reclamos abiertos contra la alianza.
+                </p>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <Button onClick={() => l.alliance_id && certifyLeader(l.alliance_id, l.id, 'verified')} disabled={!canWrite || !l.alliance_id} style={{ flex: 1, background: colors.success }}>✓ Certificar</Button>
+                  <Button variant="danger" onClick={() => l.alliance_id && certifyLeader(l.alliance_id, l.id, 'rejected')} disabled={!canWrite || !l.alliance_id} style={{ flex: 1 }}>✕ Rechazar</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      )}
+
+      {queueTab === 'claims' && (
+        <>
+          {claims === null ? <Loader /> : claims.length === 0 ? (
+            <EmptyState message="No hay reclamos." />
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12, marginBottom: 24 }}>
+              {claims.map((c) => {
+                const meta = STATUS_META[c.status] || { label: c.status, color: colors.muted };
+                const typeLabel = c.type === 'usurpation' ? 'Usurpación' : c.type === 'certification' ? 'Certificación' : 'Duplicado';
+                const actionable = c.status === 'open' || c.status === 'under_review';
+                return (
+                  <div key={c.id} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: 16 }}>{typeLabel}</h3>
+                        <p style={{ fontSize: 13, color: colors.accent, margin: '2px 0 0', fontWeight: 700 }}>
+                          {allianceLabel(c.claimant_alliance_id)} → {allianceLabel(c.target_alliance_id)}
+                        </p>
+                      </div>
+                      <span style={{ background: meta.color + '20', color: meta.color, padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700 }}>{meta.label}</span>
+                    </div>
+                    {c.notes && <p style={{ fontSize: 13, color: colors.muted, margin: 0 }}>{c.notes}</p>}
+                    {c.resolution && <p style={{ fontSize: 13, margin: 0 }}>Resolución: {c.resolution}</p>}
+                    {c.evidence_urls && c.evidence_urls.length > 0 && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {c.evidence_urls.map((u, i) => (
+                          <a key={i} href={u} target="_blank" rel="noreferrer" style={{ color: colors.info, fontSize: 12 }}>📷 Evidencia {i + 1}</a>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 12, color: colors.muted }}>Creado {formatDate(c.created_at)}</div>
+                    {actionable && (
+                      <Button onClick={() => { setResolveTarget(c); setResolveDecision('approved'); setResolveNotes(''); }} disabled={!canWrite}>Resolver</Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <h3 style={{ color: colors.text, margin: '0 0 12px' }}>Parecidos sin revisar</h3>
+          {flags === null ? <Loader /> : flags.length === 0 ? (
+            <EmptyState message="No hay parecidos pendientes." />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {flags.map((f) => (
+                <div key={f.id} style={{ ...cardStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ color: colors.text }}>{allianceLabel(f.alliance_id)}</strong>
+                    <span style={{ color: colors.muted, fontSize: 13 }}> es {f.level === 'exact' ? 'duplicado exacto' : f.level === 'similar' ? 'muy parecida' : 'parecida'} a </span>
+                    <strong style={{ color: colors.text }}>{allianceLabel(f.similar_to_alliance_id)}</strong>
+                    {f.reason && <span style={{ color: colors.muted, fontSize: 12 }}> · {f.reason}</span>}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <Button style={{ fontSize: 12 }} onClick={() => reviewFlag(f.id, 'reviewed')} disabled={!canWrite}>Revisado</Button>
+                    <Button variant="ghost" style={{ fontSize: 12 }} onClick={() => reviewFlag(f.id, 'dismissed')} disabled={!canWrite}>No es duplicado</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {queueTab === 'requests' && (
+      <>
       {requests === null ? (
         <Loader />
       ) : requests.length === 0 ? (
@@ -313,6 +579,34 @@ function LeaderRequests() {
               </div>
             );
           })}
+        </div>
+      )}
+      </>
+      )}
+
+      {/* Modal resolver reclamo */}
+      {resolveTarget && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
+          <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 16, padding: 24, maxWidth: 480, width: '100%' }}>
+            <h3 style={{ marginTop: 0 }}>Resolver reclamo</h3>
+            <p style={{ fontSize: 14 }}>
+              {resolveTarget.type === 'certification'
+                ? 'Al aprobar una certificación se desbloquean los permisos sensibles de ese líder.'
+                : 'Aprobar un reclamo de usurpación NO da permisos ni suspende solo: el admin actúa aparte (suspender cuenta, renombrar, avisar a miembros).'}
+            </p>
+            <label style={labelStyle}>Decisión</label>
+            <Select value={resolveDecision} onChange={(e) => setResolveDecision(e.target.value as 'approved' | 'rejected' | 'under_review')} style={{ width: '100%', marginBottom: 12 }}>
+              <option value="approved">✓ Aprobar</option>
+              <option value="rejected">✕ Rechazar</option>
+              <option value="under_review">Pedir más evidencia (en revisión)</option>
+            </Select>
+            <label style={labelStyle}>Resolución / motivo</label>
+            <TextArea value={resolveNotes} onChange={(e) => setResolveNotes(e.target.value)} rows={3} style={{ width: '100%' }} />
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <Button onClick={confirmResolveClaim} disabled={busy}>Confirmar</Button>
+              <Button variant="ghost" onClick={() => setResolveTarget(null)}>Cancelar</Button>
+            </div>
+          </div>
         </div>
       )}
 

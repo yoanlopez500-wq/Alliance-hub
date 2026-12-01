@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { Link, useParams } from 'react-router-dom';
+import { publicDb, edgeCallAuthed } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
+import { useAdmin } from '../../lib/admin';
 import Loader from '../../components/Loader';
-import Badge from '../../components/Badge';
+import Badge, { VerificationBadge } from '../../components/Badge';
+import Button from '../../components/Button';
+import { Select, TextArea } from '../../components/Field';
+import { uploadEvidenceFiles } from '../../lib/image';
 import { MatchTypeBadge } from '../../lib/matchTypes';
 import Section from '../../components/Section';
 import { PrestigeBadgeList } from '../../components/PrestigeBadge';
@@ -13,6 +17,7 @@ import { colors, styles } from '../../theme';
 
 type Alliance = {
   id: string; name: string; tag: string; description: string | null;
+  verification_status: string | null;
   profile: {
     banner_url?: string | null; logo_url?: string | null; accent_color?: string;
     welcome_text?: string | null;
@@ -34,13 +39,23 @@ const COMMUNITY_COLORS: Record<string, string> = {
 export default function AlianzaPage() {
   const { id = '' } = useParams();
   const { session } = usePlayerSession();
+  const { admin } = useAdmin();
   const playerId = session?.playerId ?? null;
   const [joining, setJoining] = useState(false);
   const [joinMsg, setJoinMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  // Reclamo de usurpacion/duplicado (auto-registro): solo un lider de OTRA
+  // alianza (o staff) puede reclamar. No da permisos, solo abre el reclamo.
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claimType, setClaimType] = useState<'usurpation' | 'duplicate'>('usurpation');
+  const [claimNotes, setClaimNotes] = useState('');
+  const [claimFiles, setClaimFiles] = useState<File[]>([]);
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimMsg, setClaimMsg] = useState('');
+  const canClaim = !!admin && !!admin.alliance_id && admin.alliance_id !== id;
 
   const { data, loading, error } = useApi(async () => {
-    const [a, ann, rules, members, matches] = await Promise.all([
-      publicDb.from('alliances').select('id, name, tag, description, profile').eq('id', id).single(),
+    const [a, ann, rules, members, matches, flags, claims] = await Promise.all([
+      publicDb.from('alliances').select('id, name, tag, description, profile, verification_status').eq('id', id).single(),
       publicDb.from('public_alliance_announcements_view')
         .select('id, alliance_id, title, body, image_url, is_pinned, created_at')
         .or(`alliance_id.eq.${id},alliance_id.is.null`)
@@ -52,14 +67,34 @@ export default function AlianzaPage() {
         .select('player_id, players:player_id(current_username)')
         .eq('alliance_id', id).eq('status', 'approved'),
       publicDb.from('public_matches_view').select('id, name, match_type, status').eq('alliance_id', id).limit(12),
+      // Parecidos pendientes con esta alianza (en ambos sentidos).
+      publicDb.from('alliance_similarity_flags')
+        .select('id, alliance_id, similar_to_alliance_id, level, reason')
+        .eq('status', 'pending')
+        .or(`alliance_id.eq.${id},similar_to_alliance_id.eq.${id}`),
+      publicDb.from('alliance_claims')
+        .select('id').eq('target_alliance_id', id).in('status', ['open', 'under_review']).limit(1),
     ]);
     if (a.error) throw new Error(a.error.message);
+    // Nombre de la alianza parecida (si el flag apunta hacia fuera).
+    const flagRows = ((flags.data as { similar_to_alliance_id: string; alliance_id: string; level: string; reason: string | null }[]) ?? []);
+    let similarName: string | null = null;
+    let similarId: string | null = null;
+    const otherId = flagRows.map((f) => (f.alliance_id === id ? f.similar_to_alliance_id : f.alliance_id))[0];
+    if (otherId) {
+      const { data: other } = await publicDb.from('alliances').select('id, name').eq('id', otherId).maybeSingle();
+      similarName = (other as { name: string } | null)?.name ?? null;
+      similarId = otherId;
+    }
     return {
       alliance: a.data as Alliance,
       announcements: ann.data ?? [],
       rules: rules.data ?? [],
       members: members.data ?? [],
       matches: matches.data ?? [],
+      similarName,
+      similarId,
+      claimOpen: ((claims.data as unknown[]) ?? []).length > 0,
     };
   }, [id]);
 
@@ -105,7 +140,7 @@ export default function AlianzaPage() {
   if (loading) return <Loader />;
   if (error || !data) return <p style={{ color: colors.danger }}>{error ?? 'Alianza no encontrada'}</p>;
 
-  const { alliance, announcements, rules, members, matches } = data;
+  const { alliance, announcements, rules, members, matches, similarName, similarId, claimOpen: hasOpenClaim } = data;
   const p = alliance.profile ?? {};
   const banner = p.banner_url;
   const logo = p.logo_url;
@@ -164,6 +199,9 @@ export default function AlianzaPage() {
           <div style={{ flex: 1, minWidth: 200 }}>
             <h1 style={{ margin: 0, color: '#fff' }}>{alliance.name}</h1>
             <p style={{ margin: '2px 0 0', color: colors.muted }}>[{alliance.tag}] · {members.length} miembros</p>
+            <div style={{ marginTop: 8 }}>
+              <VerificationBadge status={alliance.verification_status} claimOpen={hasOpenClaim} similarTo={similarName} />
+            </div>
             {prestiges && prestiges.length > 0 && (
               <div style={{ marginTop: 8 }}><PrestigeBadgeList prestiges={prestiges} /></div>
             )}
@@ -183,6 +221,85 @@ export default function AlianzaPage() {
 
       {alliance.description && (
         <p style={{ color: colors.muted, marginTop: -8 }}>{alliance.description}</p>
+      )}
+
+      {similarName && similarId && (
+        <div style={{
+          background: 'rgba(156,39,176,0.08)', border: `1px solid ${colors.purple}55`,
+          borderRadius: 10, padding: '10px 14px', fontSize: 13, marginBottom: 16,
+        }}>
+          ⚠ Nombre similar a{' '}
+          <Link to={`/alianzas/${similarId}`} style={{ color: colors.accent, fontWeight: 700 }}>{similarName}</Link>.
+          Revisa que sea la alianza que buscas.
+        </div>
+      )}
+
+      {canClaim && (
+        <div style={{ marginBottom: 16 }}>
+          <Button variant="ghost" style={{ fontSize: 13 }} onClick={() => { setClaimOpen(true); setClaimMsg(''); }}>
+            🚩 Reclamar usurpación / Reportar duplicado
+          </Button>
+          <p style={{ fontSize: 12, color: colors.muted, margin: '6px 0 0' }}>
+            Si esta alianza usa el nombre de la tuya o se hace pasar por ella, repórtalo con
+            evidencia. El reclamo no da permisos: solo lo revisa el admin.
+          </p>
+        </div>
+      )}
+
+      {claimOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }} onClick={() => setClaimOpen(false)}>
+          <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 16, padding: 24, maxWidth: 520, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, color: colors.text }}>🚩 Reportar duplicado — {alliance.name}</h3>
+            <p style={{ fontSize: 13, color: colors.muted, marginTop: -6 }}>
+              El reclamo lo revisa el admin. No obtienes permisos por reclamar, y mientras esté
+              abierto solo se congela la certificación y la transferencia de esta alianza.
+            </p>
+            <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Tipo</label>
+            <Select value={claimType} onChange={(e) => setClaimType(e.target.value as 'usurpation' | 'duplicate')} style={{ width: '100%', marginBottom: 12 }}>
+              <option value="usurpation">Usurpación — usa el nombre de mi alianza</option>
+              <option value="duplicate">Duplicado — es la misma alianza dos veces</option>
+            </Select>
+            <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>¿Por qué crees que es usurpación? *</label>
+            <TextArea value={claimNotes} onChange={(e) => setClaimNotes(e.target.value)} rows={3} style={{ width: '100%', marginBottom: 12 }} placeholder="Ej: mi alianza es Los Guerreros Águila desde 2022 y esta copia el nombre y el tag…" />
+            <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Capturas de evidencia (máx. 4)</label>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(e) => setClaimFiles(Array.from(e.target.files || []).slice(0, 4))}
+              style={{ width: '100%', marginBottom: 12, padding: 8 }}
+            />
+            {claimMsg && <p style={{ fontSize: 13, color: claimMsg.startsWith('✓') ? colors.success : colors.danger }}>{claimMsg}</p>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button variant="ghost" onClick={() => setClaimOpen(false)}>Cancelar</Button>
+              <Button
+                disabled={claimBusy || !claimNotes.trim()}
+                onClick={async () => {
+                  setClaimBusy(true);
+                  setClaimMsg('');
+                  try {
+                    let evidenceUrls: string[] = [];
+                    if (claimFiles.length > 0) evidenceUrls = await uploadEvidenceFiles(claimFiles, 'claims');
+                    await edgeCallAuthed('alliance-claims', {
+                      action: 'create_claim',
+                      type: claimType,
+                      target_alliance_id: id,
+                      notes: claimNotes.trim(),
+                      evidence_urls: evidenceUrls,
+                    });
+                    setClaimMsg('✓ Reclamo enviado. El admin lo revisará.');
+                    setClaimNotes('');
+                    setClaimFiles([]);
+                  } catch (e: any) {
+                    setClaimMsg('Error: ' + (e.message || e));
+                  } finally {
+                    setClaimBusy(false);
+                  }
+                }}
+              >{claimBusy ? 'Enviando…' : 'Enviar reclamo'}</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       <Section title="Tablón de anuncios">

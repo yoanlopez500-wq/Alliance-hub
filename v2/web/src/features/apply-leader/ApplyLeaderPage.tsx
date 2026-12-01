@@ -140,6 +140,13 @@ export default function ApplyLeaderPage() {
         <p style={{ color: colors.muted, fontSize: 13 }}>
           Solicita ser lider reconocido de tu alianza. Un superadmin revisara tu solicitud y te dara un codigo de invitacion para completar el registro.
         </p>
+        <p style={{ color: colors.muted, fontSize: 13 }}>
+          ¿Prefieres no esperar?{' '}
+          <Link to="/registro/lider-directo" style={{ color: colors.accent, fontWeight: 700 }}>
+            Regístrate como líder directamente →
+          </Link>{' '}
+          Creas tu cuenta al momento; los permisos sensibles se desbloquean cuando el admin te certifique.
+        </p>
       </Reveal>
 
       {request === undefined ? <Loader /> : request ? (

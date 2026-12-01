@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { publicDb } from '../lib/api';
-import { useAdmin } from '../lib/admin';
+import { useAdmin, isLeaderBlocked } from '../lib/admin';
 import { colors } from '../theme';
 import Loader from './Loader';
 
@@ -12,8 +12,12 @@ import Loader from './Loader';
  * - allowManagers: ademas deja pasar a oficiales activos de alianza
  *   (para herramientas de gestion de partidas internas, donde el RLS
  *   hace la restriccion fina por alianza y por tipo de partida).
+ * - verifiedLeaderOnly: ademas exige que un alliance_leader este certificado
+ *   (verification_status='verified'). Staff nunca se bloquea. Solo para
+ *   paginas enteras que son permiso sensible; en paginas mixtas el bloqueo
+ *   es por boton, no por pagina.
  */
-export default function AdminGate({ children, staffOnly, allowManagers }: { children: React.ReactNode; staffOnly?: boolean; allowManagers?: boolean }) {
+export default function AdminGate({ children, staffOnly, allowManagers, verifiedLeaderOnly }: { children: React.ReactNode; staffOnly?: boolean; allowManagers?: boolean; verifiedLeaderOnly?: boolean }) {
   const { admin, loading } = useAdmin();
   const [officerAllianceId, setOfficerAllianceId] = useState<string | null>(null);
   const [officerChecked, setOfficerChecked] = useState(false);
@@ -54,6 +58,22 @@ export default function AdminGate({ children, staffOnly, allowManagers }: { chil
         <div style={{ fontSize: 48, marginBottom: 12 }}>🚫</div>
         <h2 style={{ color: colors.text }}>Permisos insuficientes</h2>
         <p style={{ color: colors.muted }}>Esta seccion requiere rol de staff (superadmin, event_admin o moderator).</p>
+      </div>
+    );
+  }
+  if (verifiedLeaderOnly && isLeaderBlocked(admin)) {
+    return (
+      <div style={{ maxWidth: 520, margin: '80px auto', textAlign: 'center' }}>
+        <div style={{ fontSize: 48, marginBottom: 12 }}>🔒</div>
+        <h2 style={{ color: colors.text }}>Sección bloqueada hasta certificación</h2>
+        <p style={{ color: colors.muted }}>
+          Tu cuenta de líder aún no está certificada por el admin. Esta sección es un permiso
+          sensible (toca datos certificados) y se desbloquea al certificarte.
+        </p>
+        <p style={{ color: colors.muted }}>
+          Puedes pedir la certificación desde tu panel de líder, subiendo evidencia.
+        </p>
+        <Link to="/admin/leader-dashboard" style={{ color: colors.accent, fontWeight: 700 }}>Ir a mi panel de líder</Link>
       </div>
     );
   }

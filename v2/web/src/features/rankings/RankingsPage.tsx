@@ -13,6 +13,7 @@ import DataTable from '../../components/DataTable';
 import Loader from '../../components/Loader';
 import Reveal from '../../components/Reveal';
 import SortExplainer from '../../components/SortExplainer';
+import { VerificationBadge } from '../../components/Badge';
 import JugadoresPage from '../players/JugadoresPage';
 
 type Tab = 'players' | 'alliances' | 'duels' | 'strikes' | 'market';
@@ -392,6 +393,7 @@ export default function RankingsPage() {
                       <div style={{ flex: 1 }}>
                         <h3 style={{ margin: 0, color: colors.text, fontSize: 17 }}>{a.name}</h3>
                         <p style={{ margin: 0, fontSize: 12, color: colors.muted }}>[{a.tag || '-'}]</p>
+                        <div style={{ marginTop: 4 }}><VerificationBadge status={a.verification_status} /></div>
                       </div>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
