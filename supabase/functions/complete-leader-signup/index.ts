@@ -287,7 +287,7 @@ Deno.serve(async (req: Request) => {
   if (inviteUpdateError) {
     return await compensate("invite mark used", inviteUpdateError);
   }
-  console.log(`invite ${invite.code} marked used by ${userId}`);
+  console.log(`invite marked used by ${userId}`);
 
   return jsonResponse({
     success: true,
