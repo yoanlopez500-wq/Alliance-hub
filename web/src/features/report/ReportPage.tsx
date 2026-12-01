@@ -50,9 +50,9 @@ export default function ReportPage() {
   }, []);
 
   useEffect(() => {
-    setPreviews(files.map((f) => URL.createObjectURL(f)));
-    return () => previews.forEach((u) => URL.revokeObjectURL(u));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const urls = files.map((f) => URL.createObjectURL(f));
+    setPreviews(urls);
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, [files]);
 
   function addFiles(incoming: FileList | File[] | null) {

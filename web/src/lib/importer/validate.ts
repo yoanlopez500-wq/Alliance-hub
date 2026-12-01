@@ -38,7 +38,7 @@ export function computeKd(kills: number, deaths: number): number {
  * Fase pura: aplica el mapeo y normaliza numeros. La existencia de player_id
  * se resuelve despues con checkPlayerExistence (batch contra Supabase).
  */
-export function buildRows(matrix: unknown[][], headerRow: number, mapping: ColumnMapping): ValidatedRow[] {
+export function buildRows(matrix: unknown[][], headerRow: number, mapping: ColumnMapping, defaultMatchId?: string): ValidatedRow[] {
   const rows: ValidatedRow[] = [];
   const cell = (r: unknown[], f: ImportField): unknown =>
     mapping[f] != null ? r[mapping[f]!] : undefined;
@@ -58,7 +58,7 @@ export function buildRows(matrix: unknown[][], headerRow: number, mapping: Colum
       continue;
     }
     let status: RowStatus = 'ok';
-    if (kills == null || deaths == null) status = 'invalid_numbers';
+    if (kills == null || deaths == null || kills < 0 || deaths < 0) status = 'invalid_numbers';
     rows.push({
       rowIndex: i,
       player_id: pid,
@@ -72,11 +72,12 @@ export function buildRows(matrix: unknown[][], headerRow: number, mapping: Colum
   }
 
   // Deduplicado: gana la primera aparicion valida (numeros correctos).
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   for (const row of rows) {
     if (row.player_id == null || row.status === 'invalid_numbers') continue;
-    if (seen.has(row.player_id)) row.status = 'duplicate';
-    else seen.add(row.player_id);
+    const key = JSON.stringify([row.player_id, row.match_id || defaultMatchId || null]);
+    if (seen.has(key)) row.status = 'duplicate';
+    else seen.add(key);
   }
   return rows;
 }

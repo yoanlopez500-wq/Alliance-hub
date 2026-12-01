@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "ID de Discord inválido: solo números (5-25 dígitos)" }, 400);
   }
   // Acepta codigos AH+10 (actuales) y AH+6 (legacy pre-hardening)
-  if (!/^AH[A-Z0-9]{6,10}$/i.test(body.inviteCode ?? "")) {
+  if (!/^AH[A-Z0-9]{6,10}$/.test(inviteCode)) {
     return jsonResponse({ error: "Formato de código de invitación inválido" }, 400);
   }
 
@@ -93,10 +93,9 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Código de invitación expirado" }, 400);
   }
   if (invite.role === "alliance_leader" && invite.alliance_id == null) {
-    console.error("corrupt invite (leader without alliance):", invite.code);
+    console.error("corrupt invite (leader without alliance)");
     return jsonResponse({ error: "Invitación inválida: falta alianza asociada" }, 400);
   }
-  console.log(`invite ${invite.code} valid (role=${invite.role})`);
 
   // 4. Ensure player row exists if invite references one.
   // El registrado SOLO puede aportar supremacyId cuando el invite NO trae
@@ -288,7 +287,7 @@ Deno.serve(async (req: Request) => {
   if (inviteUpdateError) {
     return await compensate("invite mark used", inviteUpdateError);
   }
-  console.log(`invite ${invite.code} marked used by ${userId}`);
+  console.log(`invite marked used by ${userId}`);
 
   return jsonResponse({
     success: true,

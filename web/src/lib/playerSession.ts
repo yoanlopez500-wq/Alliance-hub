@@ -13,21 +13,23 @@ export function usePlayerSession(): { session: PlayerSession; loading: boolean }
 
   useEffect(() => {
     let cancelled = false;
+    let requestId = 0;
     async function resolve() {
+      const current = ++requestId;
       const playerId = localStorage.getItem('ah2_player_id');
       if (!getSessionToken() || !playerId) {
-        if (!cancelled) { setSession(null); setLoading(false); }
+        if (!cancelled && current === requestId) { setSession(null); setLoading(false); }
         return;
       }
       try {
         const me = await serverApi.get('/me');
         // Cualquier identidad con playerId vale (admin/oficial que tambien es
         // jugador): la sesion Auth nunca debe sombrear la sesion de jugador.
-        if (!cancelled) setSession(me.playerId ? { playerId: me.playerId } : null);
+        if (!cancelled && current === requestId) setSession(me.playerId ? { playerId: me.playerId } : null);
       } catch {
-        if (!cancelled) setSession(null);
+        if (!cancelled && current === requestId) setSession(null);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && current === requestId) setLoading(false);
       }
     }
     resolve();

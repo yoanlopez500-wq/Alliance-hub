@@ -48,13 +48,20 @@ function esc(s) {
 
 async function fetchRows(table, select) {
   if (!SUPABASE_URL || !ANON) return [];
-  const url = `${SUPABASE_URL}/rest/v1/${table}?select=${encodeURIComponent(select)}&order=created_at.desc&limit=500`;
-  const res = await fetch(url, { headers: { apikey: ANON, Authorization: `Bearer ${ANON}` } });
-  if (!res.ok) {
-    console.warn(`[sitemap] ${table}: HTTP ${res.status}, se omite`);
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/${table}?select=${encodeURIComponent(select)}&order=created_at.desc&limit=500`;
+    const res = await fetch(url, { headers: { apikey: ANON, Authorization: `Bearer ${ANON}` } });
+    if (!res.ok) {
+      console.warn(`[sitemap] ${table}: HTTP ${res.status}, se omite`);
+      return [];
+    }
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error('respuesta inesperada');
+    return rows;
+  } catch (error) {
+    console.warn(`[sitemap] ${table}: no se pudieron consultar las rutas`, error);
     return [];
   }
-  return res.json();
 }
 
 function toEntry(loc, lastmod, priority, changefreq) {

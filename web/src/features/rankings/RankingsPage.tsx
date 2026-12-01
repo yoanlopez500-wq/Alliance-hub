@@ -104,14 +104,14 @@ export default function RankingsPage() {
       } catch (e) { console.error('[Rankings] nullified:', e); }
       try {
         const { data: sc } = await publicDb.from('player_sanctions')
-          .select('player_id, kills_after, penalty_pct, created_at').order('created_at', { ascending: false });
+          .select('player_id, kills_after, penalty_pct, created_at').is('alliance_id', null).order('created_at', { ascending: false });
         (sc || []).forEach((s: any) => {
           if (!sanctions[s.player_id]) sanctions[s.player_id] = { kills_after: s.kills_after, penalty_pct: s.penalty_pct || 0 };
         });
       } catch (e) { console.error('[Rankings] sanciones:', e); }
       try {
         const { data: st } = await publicDb.from('player_strikes')
-          .select('player_id, strike_type_id, status, is_active, expires_at').eq('is_active', true);
+          .select('player_id, strike_type_id, status, is_active, expires_at').is('alliance_id', null).eq('is_active', true);
         const withTypes = await attachStrikeTypes(st || [], () =>
           publicDb.from('strike_types').select('*').then((r) => r.data || []));
         withTypes.forEach((s: any) => {

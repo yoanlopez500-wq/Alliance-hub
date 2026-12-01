@@ -40,9 +40,10 @@ export function parseCsvText(text: string): unknown[][] {
     } else if (ch === '"') inQuotes = true;
     else if (ch === ',') pushCell();
     else if (ch === '\n') pushRow();
-    else if (ch === '\r') { /* ignorar */ }
+    else if (ch === '\r') { if (text[i + 1] === '\n') i++; pushRow(); }
     else cur += ch;
   }
+  if (inQuotes) throw new Error('El CSV contiene una celda con comillas sin cerrar');
   pushRow();
   return rows;
 }

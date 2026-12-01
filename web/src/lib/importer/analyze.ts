@@ -40,7 +40,7 @@ export function detectHeaderRow(matrix: unknown[][]): number {
 
 /** Construye las etiquetas de columna a partir de la fila de cabecera elegida. */
 export function buildColumns(matrix: unknown[][], headerRow: number): string[] {
-  const width = Math.max(...matrix.map((r) => (r || []).length), 0);
+  const width = matrix.reduce((max, row) => Math.max(max, row?.length ?? 0), 0);
   if (headerRow < 0) return Array.from({ length: width }, (_, i) => `Columna ${i + 1}`);
   const row = matrix[headerRow] || [];
   return Array.from({ length: width }, (_, i) => {

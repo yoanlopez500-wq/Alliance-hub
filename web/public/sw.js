@@ -15,7 +15,7 @@
    - Mensajes: SKIP_WAITING, CLEAR_ALL_KILL_SWITCH (limpia todo)
    ============================================================ */
 
-const VERSION = 'ah2-v2.48';
+const VERSION = 'ah2-v2.49';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 
@@ -28,8 +28,8 @@ self.addEventListener('install', (event) => {
       .then((cache) => cache.addAll(SHELL))
       .then(() => caches.keys())
       .then((names) => Promise.all(
-        // Limpieza dura: cualquier cache que no sea de ESTA version
-        names.filter((n) => !n.startsWith(VERSION)).map((n) => caches.delete(n))
+        // Solo se eliminan las versiones anteriores de la caché de esta app.
+        names.filter((n) => n.startsWith('ah2-') && !n.startsWith(VERSION)).map((n) => caches.delete(n))
       ))
   );
 });
@@ -54,8 +54,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(SHELL_CACHE).then((c) => c.put('./index.html', copy));
+          if (res.ok) {
+            const copy = res.clone();
+            return caches.open(SHELL_CACHE).then((c) => c.put('./index.html', copy)).catch(() => {}).then(() => res);
+          }
           return res;
         })
         .catch(() => caches.match('./index.html'))
@@ -68,7 +70,7 @@ self.addEventListener('fetch', (event) => {
       caches.match(request).then((hit) => hit || fetch(request).then((res) => {
         if (res.ok) {
           const copy = res.clone();
-          caches.open(ASSET_CACHE).then((c) => c.put(request, copy));
+          return caches.open(ASSET_CACHE).then((c) => c.put(request, copy)).catch(() => {}).then(() => res);
         }
         return res;
       }))
@@ -155,7 +157,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   if (event.action === 'close') return;
-  const url = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
+  const url = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (let i = 0; i < clientList.length; i++) {

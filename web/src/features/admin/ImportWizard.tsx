@@ -100,7 +100,7 @@ export default function ImportWizard({ matchId, allowMatchIdColumn = false, onDo
     try {
       const keys = buildColumns(matrix, headerRow);
       saveRememberedMapping(headerSignature(keys), mapping);
-      const rows = buildRows(matrix, headerRow, mapping);
+      const rows = buildRows(matrix, headerRow, mapping, matchId);
       const ids = Array.from(new Set(rows.map((r) => r.player_id).filter((x): x is number => x != null)));
       let existing = new Set<number>();
       if (ids.length) {
@@ -133,6 +133,7 @@ export default function ImportWizard({ matchId, allowMatchIdColumn = false, onDo
     if (!summary) return;
     setError('');
     setStep('importing');
+    const savedIds: number[] = [];
     try {
       const rows = importableRows(summary.rows).filter((r) => !excluded.has(r.rowIndex));
       const byReason: Record<string, number> = {};
@@ -149,7 +150,7 @@ export default function ImportWizard({ matchId, allowMatchIdColumn = false, onDo
         const chunk = rows.slice(i, i + CHUNK);
         for (const r of chunk) {
           const target = r.match_id || matchId;
-          if (!target) continue;
+          if (!target) throw new Error(`Falta la partida en la fila ${r.rowIndex + 1}`);
           const payload: Record<string, unknown> = {
             match_id: target,
             player_id: r.player_id,
@@ -163,14 +164,15 @@ export default function ImportWizard({ matchId, allowMatchIdColumn = false, onDo
             .upsert(payload, { onConflict: 'match_id,player_id' });
           if (upErr) throw new Error(upErr.message);
           imported++;
+          savedIds.push(r.player_id!);
         }
       }
-      const rep: ImportReport = { imported, omitted: summary.total - imported, byReason, playerIds: rows.map((r) => r.player_id!) };
+      const rep: ImportReport = { imported, omitted: summary.total - imported, byReason, playerIds: savedIds };
       setReport(rep);
       setStep('report');
       onDone?.(rep);
     } catch (e: any) {
-      setError(e?.message || 'Error importando');
+      setError(`${e?.message || 'Error importando'}. Se guardaron ${savedIds.length} filas antes del error; revisa los resultados antes de reintentar.`);
       setStep('validate');
     } finally {
       setBusyMsg('');
