@@ -23,7 +23,7 @@ npm run dev
 
 En PowerShell se puede usar `Copy-Item .env.example .env.local`. Las variables `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` se incorporan al código enviado al navegador: usa exclusivamente la clave pública, nunca la clave `service_role`. Sin una URL y clave válidas el cliente de Supabase no puede iniciarse.
 
-Para comprobar tipos y generar la versión de producción, ejecuta `npm run build`. El paso previo genera `public/sitemap.xml`; si hay credenciales, consulta datos públicos de Supabase y puede modificar ese archivo. `npm run preview` sirve el resultado localmente.
+Para correr los tests (Vitest, 15 tests) ejecuta `npm test`. Para comprobar tipos y generar la versión de producción, ejecuta `npm run build`. El paso previo genera `public/sitemap.xml`; si hay credenciales, consulta datos públicos de Supabase y puede modificar ese archivo. `npm run preview` sirve el resultado localmente.
 
 ## Despliegue y base de datos
 
