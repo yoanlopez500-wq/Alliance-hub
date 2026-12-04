@@ -201,7 +201,7 @@ async function request(method: string, path: string, body?: unknown): Promise<an
   /* ---- match types (RLS: lectura scoping, escritura superadmin) ---- */
   if (path === '/match-types') {
     if (method === 'GET') {
-      const { data, error } = await db.from('match_types').select('*').order('order_index');
+      const { data, error } = await db.from('match_types').select('id, name, description, color, scope, alliance_id, order_index, is_active').order('order_index');
       if (error) throw new ApiError(500, error.message);
       return data;
     }

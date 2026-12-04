@@ -1,71 +1,70 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { colors } from './theme';
 import Reveal from './components/Reveal';
 import { serverApi, publicDb, getSessionToken, signOutAll, hasAdminSessionMarker } from './lib/api';
 import { useApi } from './hooks/useApi';
-import JugadoresPage from './features/players/JugadoresPage';
-import SancionesPage from './features/alliance/SancionesPage';
+const SancionesPage = lazy(() => import('./features/alliance/SancionesPage'));
 import InvitacionesBadge from './features/alliance/InvitacionesBadge';
 import InstallPrompt from './components/InstallPrompt';
 import PushPromptBanner from './components/PushPromptBanner';
 import OfficerInviteBanner from './features/alliance/OfficerInviteBanner';
-import OfficerAlliancePage from './features/alliance/OfficerAlliancePage';
-import AlianzaPage from './features/alliance/AlianzaPage';
-import AlianzasPage from './features/alliance/AlianzasPage';
-import AlliancePanelPage from './features/alliance/AlliancePanelPage';
-import MiEspacioPage from './features/alliance/MiEspacioPage';
-import LoginPage from './features/auth/LoginPage';
-import AccountPage from './features/account/AccountPage';
-import LandingPage from './features/landing/LandingPage';
-import NovedadesPage from './features/changelog/NovedadesPage';
-import FuncionesPage from './features/guide/FuncionesPage';
-import DashboardPage from './features/dashboard/DashboardPage';
-import GamePage from './features/game/GamePage';
-import ReportPage from './features/report/ReportPage';
-import RankingsPage from './features/rankings/RankingsPage';
-import RulesPage from './features/rules/RulesPage';
-import PlayerPage from './features/player/PlayerPage';
-import MyProfilePage from './features/player/MyProfilePage';
-import ApplyLeaderPage from './features/apply-leader/ApplyLeaderPage';
-import ChatPage from './features/chat/ChatPage';
-import AvisoLegalPage from './features/legal/AvisoLegalPage';
-import NotFoundPage from './features/legal/NotFoundPage';
-import ResetPasswordPage from './features/auth/ResetPasswordPage';
-import RegisterPage from './features/register/RegisterPage';
-import CreateMatchRequestPage from './features/match/CreateMatchRequestPage';
-import CreatorsPage from './features/creators/CreatorsPage';
-import AdminCreatorsPage from './features/admin/AdminCreatorsPage';
-import RegisterLeaderPage from './features/register/RegisterLeaderPage';
-import RegisterLeaderDirectPage from './features/register/RegisterLeaderDirectPage';
-import RegisterOfficerPage from './features/register/RegisterOfficerPage';
+const OfficerAlliancePage = lazy(() => import('./features/alliance/OfficerAlliancePage'));
+const AlianzaPage = lazy(() => import('./features/alliance/AlianzaPage'));
+const AlianzasPage = lazy(() => import('./features/alliance/AlianzasPage'));
+const AlliancePanelPage = lazy(() => import('./features/alliance/AlliancePanelPage'));
+const MiEspacioPage = lazy(() => import('./features/alliance/MiEspacioPage'));
+const LoginPage = lazy(() => import('./features/auth/LoginPage'));
+const AccountPage = lazy(() => import('./features/account/AccountPage'));
+const LandingPage = lazy(() => import('./features/landing/LandingPage'));
+const NovedadesPage = lazy(() => import('./features/changelog/NovedadesPage'));
+const FuncionesPage = lazy(() => import('./features/guide/FuncionesPage'));
+const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'));
+const GamePage = lazy(() => import('./features/game/GamePage'));
+const ReportPage = lazy(() => import('./features/report/ReportPage'));
+const RankingsPage = lazy(() => import('./features/rankings/RankingsPage'));
+const RulesPage = lazy(() => import('./features/rules/RulesPage'));
+const PlayerPage = lazy(() => import('./features/player/PlayerPage'));
+const MyProfilePage = lazy(() => import('./features/player/MyProfilePage'));
+const ApplyLeaderPage = lazy(() => import('./features/apply-leader/ApplyLeaderPage'));
+const ChatPage = lazy(() => import('./features/chat/ChatPage'));
+const AvisoLegalPage = lazy(() => import('./features/legal/AvisoLegalPage'));
+const NotFoundPage = lazy(() => import('./features/legal/NotFoundPage'));
+const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage'));
+const RegisterPage = lazy(() => import('./features/register/RegisterPage'));
+const CreateMatchRequestPage = lazy(() => import('./features/match/CreateMatchRequestPage'));
+const CreatorsPage = lazy(() => import('./features/creators/CreatorsPage'));
+const AdminCreatorsPage = lazy(() => import('./features/admin/AdminCreatorsPage'));
+const RegisterLeaderPage = lazy(() => import('./features/register/RegisterLeaderPage'));
+const RegisterLeaderDirectPage = lazy(() => import('./features/register/RegisterLeaderDirectPage'));
+const RegisterOfficerPage = lazy(() => import('./features/register/RegisterOfficerPage'));
 // Admin
-import MatchTypesPage from './features/admin/MatchTypesPage';
-import AdminHomePage from './features/admin/AdminHomePage';
-import AdminPlayersPage from './features/admin/AdminPlayersPage';
-import AdminMatchDetailPage from './features/admin/AdminMatchDetailPage';
-import AdminReviewCommitteePage from './features/admin/AdminReviewCommitteePage';
-import AdminLeaderRequestsPage from './features/admin/AdminLeaderRequestsPage';
-import AdminInvitesPage from './features/admin/AdminInvitesPage';
-import AdminOfficersPage from './features/admin/AdminOfficersPage';
-import AdminAdminsPage from './features/admin/AdminAdminsPage';
-import AdminAllianceMembersPage from './features/admin/AdminAllianceMembersPage';
-import AdminAlliancesPage from './features/admin/AdminAlliancesPage';
-import AdminCertificationsPage from './features/admin/AdminCertificationsPage';
-import AdminRulesEditorPage from './features/admin/AdminRulesEditorPage';
-import AdminLeaguesPage from './features/admin/AdminLeaguesPage';
-import AdminDuelManagerPage from './features/admin/AdminDuelManagerPage';
-import AdminRankingsPage from './features/admin/AdminRankingsPage';
-import AdminPrestigesPage from './features/admin/AdminPrestigesPage';
-import AdminImportPage from './features/admin/AdminImportPage';
-import AdminAuditLogPage from './features/admin/AdminAuditLogPage';
-import AdminChatPage from './features/admin/AdminChatPage';
-import LeaderDashboardPage from './features/admin/LeaderDashboardPage';
-import InfoPage from './features/info/InfoPage';
-import AdminConductaPage from './features/admin/AdminConductaPage';
-import AdminReportesPage from './features/admin/AdminReportesPage';
-import AdminMatchesPage from './features/admin/AdminMatchesPage';
+const MatchTypesPage = lazy(() => import('./features/admin/MatchTypesPage'));
+const AdminHomePage = lazy(() => import('./features/admin/AdminHomePage'));
+const AdminPlayersPage = lazy(() => import('./features/admin/AdminPlayersPage'));
+const AdminMatchDetailPage = lazy(() => import('./features/admin/AdminMatchDetailPage'));
+const AdminReviewCommitteePage = lazy(() => import('./features/admin/AdminReviewCommitteePage'));
+const AdminLeaderRequestsPage = lazy(() => import('./features/admin/AdminLeaderRequestsPage'));
+const AdminInvitesPage = lazy(() => import('./features/admin/AdminInvitesPage'));
+const AdminOfficersPage = lazy(() => import('./features/admin/AdminOfficersPage'));
+const AdminAdminsPage = lazy(() => import('./features/admin/AdminAdminsPage'));
+const AdminAllianceMembersPage = lazy(() => import('./features/admin/AdminAllianceMembersPage'));
+const AdminAlliancesPage = lazy(() => import('./features/admin/AdminAlliancesPage'));
+const AdminCertificationsPage = lazy(() => import('./features/admin/AdminCertificationsPage'));
+const AdminRulesEditorPage = lazy(() => import('./features/admin/AdminRulesEditorPage'));
+const AdminLeaguesPage = lazy(() => import('./features/admin/AdminLeaguesPage'));
+const AdminDuelManagerPage = lazy(() => import('./features/admin/AdminDuelManagerPage'));
+const AdminRankingsPage = lazy(() => import('./features/admin/AdminRankingsPage'));
+const AdminPrestigesPage = lazy(() => import('./features/admin/AdminPrestigesPage'));
+const AdminImportPage = lazy(() => import('./features/admin/AdminImportPage'));
+const AdminAuditLogPage = lazy(() => import('./features/admin/AdminAuditLogPage'));
+const AdminChatPage = lazy(() => import('./features/admin/AdminChatPage'));
+const LeaderDashboardPage = lazy(() => import('./features/admin/LeaderDashboardPage'));
+const InfoPage = lazy(() => import('./features/info/InfoPage'));
+const AdminConductaPage = lazy(() => import('./features/admin/AdminConductaPage'));
+const AdminReportesPage = lazy(() => import('./features/admin/AdminReportesPage'));
+const AdminMatchesPage = lazy(() => import('./features/admin/AdminMatchesPage'));
 
 type Me = { kind: 'admin' | 'player'; role?: string; playerId?: number; managedAllianceId?: string | null; officerRole?: string | null };
 
@@ -459,6 +458,7 @@ export default function App() {
         <InvitacionesBadge />
         <OfficerInviteBanner />
         <Reveal key={location.pathname}>
+        <Suspense fallback={<p style={{ color: colors.muted, textAlign: 'center', padding: '48px 0' }}>Cargando página…</p>}>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -538,6 +538,7 @@ export default function App() {
           <Route path="/admin/audit-log" element={<AdminAuditLogPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </Suspense>
         </Reveal>
       </main>
     </div>

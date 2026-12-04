@@ -83,7 +83,7 @@ export default function ChatPage() {
       const { data: sessionData } = await publicDb.auth.getSession();
       const session = sessionData.session;
       if (!session) { if (!cancelled) setState('denied'); return; }
-      const { data: adm } = await publicDb.from('admin_users').select('*')
+      const { data: adm } = await publicDb.from('admin_users').select('id, role, alliance_id, display_name, status')
         .eq('id', session.user.id).eq('status', 'active').maybeSingle();
       if (!adm || roleLevel((adm as any).role) < 1) { if (!cancelled) setState('denied'); return; }
 
@@ -101,7 +101,7 @@ export default function ChatPage() {
       if (cancelled) return;
       setMe(meObj);
 
-      const { data: chans } = await publicDb.from('chat_channels').select('*')
+      const { data: chans } = await publicDb.from('chat_channels').select('id, name, type, allowed_roles, min_level, is_active')
         .eq('is_active', true).order('name', { ascending: true });
       const visible = ((chans || []) as Channel[]).filter((c) => {
         if (c.allowed_roles && c.allowed_roles.length && c.allowed_roles.indexOf(meObj.role) === -1) return false;
@@ -111,7 +111,7 @@ export default function ChatPage() {
       setChannels(visible);
 
       try {
-        const { data: admRows } = await publicDb.from('admin_users').select('*').eq('status', 'active').neq('id', meObj.id);
+        const { data: admRows } = await publicDb.from('admin_users').select('id, role, alliance_id, display_name, status').eq('status', 'active').neq('id', meObj.id);
         const ids = ((admRows || []) as any[]).map((a) => a.alliance_id).filter(Boolean);
         let alliMap: Record<number, any> = {};
         if (ids.length) {
@@ -125,7 +125,10 @@ export default function ChatPage() {
       } catch { setAdmins([]); }
 
       try {
-        const { data: dmRows } = await publicDb.from('direct_messages').select('*')
+        // Resumen del inbox: solo los campos del resumen (remitente,
+        // destinatario, fecha y lectura); el cuerpo solo se descarga al
+        // abrir la conversacion (historial de abajo).
+        const { data: dmRows } = await publicDb.from('direct_messages').select('id, sender_admin_id, recipient_admin_id, created_at, read_at')
           .or(`sender_admin_id.eq.${meObj.id},recipient_admin_id.eq.${meObj.id}`)
           .order('created_at', { ascending: false }).limit(500);
         const map: Record<string, { id: string; lastTs: string | null; unread: number }> = {};
@@ -169,7 +172,7 @@ export default function ChatPage() {
     (async () => {
       if (isDM(curChan)) {
         const oid = dmOtherId(curChan);
-        const { data: rows } = await publicDb.from('direct_messages').select('*')
+        const { data: rows } = await publicDb.from('direct_messages').select('id, sender_admin_id, recipient_admin_id, message, created_at')
           .or(`and(sender_admin_id.eq.${me.id},recipient_admin_id.eq.${oid}),and(sender_admin_id.eq.${oid},recipient_admin_id.eq.${me.id})`)
           .order('created_at', { ascending: true }).limit(50);
         if (cancelled) return;
@@ -185,7 +188,7 @@ export default function ChatPage() {
           .eq('sender_admin_id', oid).eq('recipient_admin_id', me.id).is('read_at', null)
           .then(() => setDms((prev) => prev.map((d) => d.id === oid ? { ...d, unread: 0 } : d)));
       } else {
-        const { data: rows } = await publicDb.from('chat_messages').select('*')
+        const { data: rows } = await publicDb.from('chat_messages').select('id, channel, sender_admin_id, sender_name, sender_role, message, message_type, created_at')
           .eq('channel', curChan).order('created_at', { ascending: true }).limit(30);
         if (cancelled) return;
         const msgs: Msg[] = (rows || []).map((row: any) => ({

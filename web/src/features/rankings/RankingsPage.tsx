@@ -113,7 +113,7 @@ export default function RankingsPage() {
         const { data: st } = await publicDb.from('player_strikes')
           .select('player_id, strike_type_id, status, is_active, expires_at').is('alliance_id', null).eq('is_active', true);
         const withTypes = await attachStrikeTypes(st || [], () =>
-          publicDb.from('strike_types').select('*').then((r) => r.data || []));
+          publicDb.from('strike_types').select('id, name, legend, severity, nullifies_kills, is_ban, ban_duration_hours').then((r) => r.data || []));
         withTypes.forEach((s: any) => {
           if (!strikesMap[s.player_id]) strikesMap[s.player_id] = [];
           strikesMap[s.player_id].push(s);
@@ -127,7 +127,7 @@ export default function RankingsPage() {
   useEffect(() => {
     (async () => {
       try {
-        const { data } = await publicDb.from('public_player_podium_stats').select('*');
+        const { data } = await publicDb.from('public_player_podium_stats').select('player_id, podium_1, podium_2, podium_3');
         const map: Record<number, { p1: number; p2: number; p3: number }> = {};
         (data || []).forEach((r: any) => {
           map[r.player_id] = { p1: Number(r.podium_1 || 0), p2: Number(r.podium_2 || 0), p3: Number(r.podium_3 || 0) };
@@ -159,9 +159,9 @@ export default function RankingsPage() {
     try {
       const allRows = cat === 'official'
         ? await fetchAllRows<any>((from, to) =>
-            Promise.resolve(publicDb.from('public_rankings_view').select('*').order('player_id', { ascending: true }).range(from, to)))
+            Promise.resolve(publicDb.from('public_rankings_view').select('player_id, current_username, current_alliance_id, total_kills, total_deaths, games_played').order('player_id', { ascending: true }).range(from, to)))
         : await fetchAllRows<any>((from, to) =>
-            Promise.resolve(publicDb.from('public_community_rankings_view').select('*').eq('match_type', cat).order('player_id', { ascending: true }).range(from, to)));
+            Promise.resolve(publicDb.from('public_community_rankings_view').select('player_id, current_username, current_alliance_id, total_kills, total_deaths, games_played, match_type').eq('match_type', cat).order('player_id', { ascending: true }).range(from, to)));
       const mapped: RankingRow[] = allRows.map((r) => ({
         id: r.player_id,
         username: r.current_username,
@@ -204,7 +204,7 @@ export default function RankingsPage() {
     if (tab !== 'alliances' || alliances !== null) return;
     (async () => {
       try {
-        const { data: list } = await publicDb.from('alliances').select('*');
+        const { data: list } = await publicDb.from('alliances').select('id, name, tag, verification_status');
         const { data: stats } = await publicDb.from('public_alliance_rankings_view')
           .select('alliance_id, member_count, total_kills');
         const byId: Record<number, any> = {};
