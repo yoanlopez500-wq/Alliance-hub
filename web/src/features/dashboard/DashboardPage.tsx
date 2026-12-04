@@ -57,7 +57,7 @@ export default function DashboardPage() {
     const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }] = await Promise.all([
       publicDb.from('public_matches_view').select('id, name, status, match_type, category, alliance_id, max_players, created_at').order('created_at', { ascending: false }).limit(50),
       publicDb.from('alliances').select('id, name, tag, verification_status'),
-      publicDb.from('public_match_requests_view').select('*').order('created_at', { ascending: false }).limit(20),
+      publicDb.from('public_match_requests_view').select('id, name, description, match_type, max_players, status, created_at').order('created_at', { ascending: false }).limit(20),
       // Torneo aliado Batallon Supremay: republicado via partner-game-sync.
       publicDb.from('external_games').select('id, title, subtitle, description, contact_url, start_date, end_date')
         .eq('source', 'batallon').eq('published', true).order('start_date', { ascending: false }).limit(20),

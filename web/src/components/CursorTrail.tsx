@@ -19,15 +19,14 @@ export default function CursorTrail() {
     let h = (canvas.height = window.innerHeight);
     const particles: { x: number; y: number; a: number }[] = [];
     let raf = 0;
+    let running = false;
 
     const onResize = () => {
       w = canvas.width = window.innerWidth;
       h = canvas.height = window.innerHeight;
     };
-    const onMove = (e: MouseEvent) => {
-      particles.push({ x: e.clientX, y: e.clientY, a: 1 });
-      if (particles.length > 120) particles.shift();
-    };
+    // El loop solo corre mientras queden particulas vivas: en reposo no
+    // se gasta CPU en requestAnimationFrame.
     const animate = () => {
       ctx.clearRect(0, 0, w, h);
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -40,16 +39,39 @@ export default function CursorTrail() {
         ctx.fill();
         if (p.a <= 0) particles.splice(i, 1);
       }
+      if (particles.length === 0 || document.hidden) {
+        running = false;
+        return;
+      }
       raf = requestAnimationFrame(animate);
+    };
+    const start = () => {
+      if (running || document.hidden || particles.length === 0) return;
+      running = true;
+      raf = requestAnimationFrame(animate);
+    };
+    const stop = () => {
+      running = false;
+      cancelAnimationFrame(raf);
+    };
+    const onMove = (e: MouseEvent) => {
+      particles.push({ x: e.clientX, y: e.clientY, a: 1 });
+      if (particles.length > 120) particles.shift();
+      start();
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else start();
     };
 
     window.addEventListener('resize', onResize);
     window.addEventListener('mousemove', onMove);
-    raf = requestAnimationFrame(animate);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('mousemove', onMove);
-      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibility);
+      stop();
     };
   }, []);
 

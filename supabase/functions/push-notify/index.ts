@@ -53,6 +53,13 @@ async function loadVapidConfig(supabase: Supabase): Promise<void> {
 // Loop de envio + limpieza de endpoints 404/410. Reutilizado por todos los eventos.
 // urgency 'high' = prioridad alta en FCM: se entrega incluso con el telefono en
 // reposo (Doze), como las notificaciones de WhatsApp.
+//
+// Optimizacion (2026-12-04): los envios van en lotes de SEND_CONCURRENCY con
+// Promise.all en vez de uno por uno con await secuencial. El resultado es el
+// mismo: mismos contadores sent/failed y misma limpieza de endpoints 404/410
+// (en el mismo orden de suscripcion), solo que hasta 10 envios vuelan a la vez.
+const SEND_CONCURRENCY = 10
+
 async function sendToSubs(
   supabase: Supabase,
   subs: PushSubscriptionRow[],
@@ -70,19 +77,33 @@ async function sendToSubs(
   let failed = 0
   const staleEndpoints: string[] = []
 
-  for (const sub of subs) {
-    try {
-      await webpush.sendNotification(
-        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-        payload,
-        { urgency, TTL: urgency === 'high' ? 24 * 60 * 60 : 12 * 60 * 60 },
-      )
-      sent++
-    } catch (err: unknown) {
-      failed++
-      const statusCode = (err as { statusCode?: number })?.statusCode
-      if (statusCode === 404 || statusCode === 410) {
-        staleEndpoints.push(sub.endpoint)
+  for (let i = 0; i < subs.length; i += SEND_CONCURRENCY) {
+    const batch = subs.slice(i, i + SEND_CONCURRENCY)
+    const results = await Promise.all(batch.map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+          payload,
+          { urgency, TTL: urgency === 'high' ? 24 * 60 * 60 : 12 * 60 * 60 },
+        )
+        return { ok: true as const, endpoint: sub.endpoint }
+      } catch (err: unknown) {
+        const statusCode = (err as { statusCode?: number })?.statusCode
+        return {
+          ok: false as const,
+          endpoint: sub.endpoint,
+          stale: statusCode === 404 || statusCode === 410,
+        }
+      }
+    }))
+    // Se agregan en orden de lote para que sent/failed y la lista de
+    // endpoints obsoletos queden exactamente igual que con el loop secuencial.
+    for (const r of results) {
+      if (r.ok) {
+        sent++
+      } else {
+        failed++
+        if (r.stale) staleEndpoints.push(r.endpoint)
       }
     }
   }

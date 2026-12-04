@@ -56,7 +56,7 @@ export default function GamePage() {
     }; ruleBlocks: { heading: string; content: string }[];
       teams: Team[]; teamMembers: TeamMember[]; teamNames: Record<number, string>; teamRegs: number[];
   } | { private: true }>(async () => {
-    const { data: match, error: e } = await publicDb.from('matches').select('*').eq('id', matchId).single();
+    const { data: match, error: e } = await publicDb.from('matches').select('id, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, game_password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams').eq('id', matchId).single();
     if (e || !match) throw new Error('Partida no encontrada');
     const m = match as Match;
     if (m.is_private && m.share_token !== shareToken) return { private: true };
@@ -114,7 +114,7 @@ export default function GamePage() {
     let teamRegs: number[] = [];
     if (cfg.use_teams) {
       const [{ data: t }, { data: tm }] = await Promise.all([
-        publicDb.from('match_teams').select('*').eq('match_id', matchId).order('sort_order'),
+        publicDb.from('match_teams').select('id, name, color, sort_order, max_members').eq('match_id', matchId).order('sort_order'),
         publicDb.from('match_team_members').select('team_id, player_id').eq('match_id', matchId),
       ]);
       teams = (t as Team[] | null) ?? [];
@@ -312,7 +312,7 @@ export default function GamePage() {
 function Winners({ matchId }: { matchId: string }) {
   const { data, loading } = useApi(async () => {
     const [{ data: winners }, { data: regs }] = await Promise.all([
-      publicDb.from('public_match_winners_view').select('*').eq('match_id', matchId).order('position', { ascending: true }),
+      publicDb.from('public_match_winners_view').select('match_id, player_id, current_username, position').eq('match_id', matchId).order('position', { ascending: true }),
       publicDb.from('match_registrations').select('player_id').eq('match_id', matchId),
     ]);
     const valid = new Set(((regs as { player_id: number }[] | null) ?? []).map((r) => r.player_id));

@@ -42,7 +42,7 @@ export default function AlianzasPage() {
     return ((data as Alliance[]) ?? []).sort((a, b) =>
       (a.verification_status === 'verified' ? 0 : 1) - (b.verification_status === 'verified' ? 0 : 1)
       || a.name.localeCompare(b.name));
-  }, []);
+  }, [], { cacheKey: 'alliances' });
 
   // Prestigios desbloqueados por alianza (evaluados en vivo). El directorio es pequeno;
   // si crece, esto se puede mover a una vista agregada sin cambiar la UI.

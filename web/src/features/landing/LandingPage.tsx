@@ -68,13 +68,16 @@ export default function LandingPage() {
   useEffect(() => {
     (async () => {
       try {
-        const { data: roots } = await publicDb.from('rule_sections').select('*')
-          .eq('is_active', true).is('parent_id', null).order('order_index');
-        const visibleRoots = ((roots || []) as any[]).filter((s) => canSeeRuleSection(role, s.visibility)).sort(compareSectionNumber);
+        // Una sola consulta: las raices visibles se derivan en memoria de
+        // todas las secciones activas (antes eran dos select('*') a la misma tabla).
+        const { data: all } = await publicDb.from('rule_sections')
+          .select('id, parent_id, title, content, section_number, order_index, visibility, is_active')
+          .eq('is_active', true).order('order_index');
+        const visible = ((all || []) as any[]).filter((s) => canSeeRuleSection(role, s.visibility));
+        const visibleRoots = visible.filter((s) => s.parent_id == null).sort(compareSectionNumber);
         setRules(visibleRoots.slice(0, 6));
-        const { data: all } = await publicDb.from('rule_sections').select('*').eq('is_active', true).order('order_index');
         const map: Record<number, any> = {};
-        ((all || []) as any[]).filter((s) => canSeeRuleSection(role, s.visibility)).forEach((s) => { map[s.id] = s; });
+        visible.forEach((s) => { map[s.id] = s; });
         setAllSections(map);
       } catch (e) { console.error('[LandingRules]', e); setRules([]); }
     })();
@@ -84,7 +87,7 @@ export default function LandingPage() {
     if (!showPrec || precedents !== null) return;
     (async () => {
       try {
-        const { data } = await publicDb.from('rule_precedents').select('*').order('created_at', { ascending: false }).limit(8);
+        const { data } = await publicDb.from('rule_precedents').select('id, title, description, severity, rule_section_id').order('created_at', { ascending: false }).limit(8);
         setPrecedents(data ?? []);
       } catch (e) { console.error('[LandingPrecedents]', e); setPrecedents([]); }
     })();

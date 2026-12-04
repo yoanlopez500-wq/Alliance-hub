@@ -76,16 +76,16 @@ export default function JugadoresPage() {
   }, []);
 
   const { data: metrics } = useApi<PlayerMetric[]>(async () => {
-    const { data, error: e } = await publicDb.from('public_player_metric_view').select('*');
+    const { data, error: e } = await publicDb.from('public_player_metric_view').select('player_id, games, kills, deaths, kd, avg_kills, power');
     if (e) return [];
     return (data ?? []) as PlayerMetric[];
-  }, []);
+  }, [], { cacheKey: 'player-metrics' });
 
   const { data: podiums } = useApi<PodiumRow[]>(async () => {
-    const { data, error: e } = await publicDb.from('public_player_podium_stats').select('*');
+    const { data, error: e } = await publicDb.from('public_player_podium_stats').select('player_id, podium_1, podium_2, podium_3');
     if (e) return [];
     return (data ?? []) as PodiumRow[];
-  }, []);
+  }, [], { cacheKey: 'player-podiums' });
 
   // Resumen de sanciones GLOBALES (publicas) para la tarjeta.
   const { data: strikes } = useApi<{ player_id: number }[]>(async () => {
