@@ -17,6 +17,7 @@ import ImportWizard from './ImportWizard';
 import Reveal from '../../components/Reveal';
 import MatchQuestions from '../match/MatchQuestions';
 import { ResponsiblesManager } from '../match/MatchResponsibles';
+import { getOrCreateShortLink, revokeShortLink, shortLinkUrl } from '../../lib/shortLinks';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
@@ -71,6 +72,34 @@ function MatchDetail() {
   const [resultSort, setResultSort] = useState(() => localStorage.getItem(SORT_KEY) || 'kd');
   const [notFound, setNotFound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Enlace corto propio (alliancehub.app/j/XXXXXX) para compartir la partida.
+  // El enlace largo sigue existiendo; el corto es solo un atajo.
+  const [shortUrl, setShortUrl] = useState('');
+  const [shortCode, setShortCode] = useState('');
+  const [shortBusy, setShortBusy] = useState(false);
+  useEffect(() => {
+    if (!match) return;
+    let cancelled = false;
+    setShortUrl('');
+    setShortCode('');
+    (async () => {
+      try {
+        const longUrl = `${window.location.origin}/partidas/${match.id}${match.share_token ? `?token=${match.share_token}` : ''}`;
+        const code = await getOrCreateShortLink(longUrl, match.id);
+        if (!cancelled) {
+          setShortCode(code);
+          setShortUrl(shortLinkUrl(code));
+        }
+      } catch {
+        // Sin enlace corto no se rompe nada: queda el enlace largo.
+        if (!cancelled) setShortUrl('');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [match]);
 
   // modals
   const [editMatch, setEditMatch] = useState<Match | null>(null);
@@ -713,9 +742,39 @@ function MatchDetail() {
         <div style={{ ...styles.card, marginTop: 14 }}>
           <h3 style={{ margin: '0 0 10px', color: colors.text }}>🔗 Enlace de comparticion</h3>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Input readOnly value={shareUrl} style={{ ...styles.input, flex: 1, marginBottom: 0 }} onFocus={(e) => e.target.select()} />
-            <Button onClick={() => { navigator.clipboard?.writeText(shareUrl); say('Copiado'); }}>Copiar</Button>
+            <Input readOnly value={shortUrl || shareUrl} style={{ ...styles.input, flex: 1, marginBottom: 0 }} onFocus={(e) => e.target.select()} />
+            <Button
+              disabled={!shortUrl}
+              onClick={() => { navigator.clipboard?.writeText(shortUrl); say('Copiado'); }}
+            >Copiar</Button>
           </div>
+          <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.muted }}>
+            {shortUrl
+              ? 'Enlace corto de AllianceHub (no caduca, desaparece con la partida). El enlace largo sigue funcionando.'
+              : 'Generando el enlace corto… si no aparece, copia el enlace largo de abajo.'}
+          </p>
+          {shortUrl && shortCode && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+              <Button
+                variant="ghost"
+                disabled={shortBusy}
+                onClick={async () => {
+                  setShortBusy(true);
+                  try {
+                    await revokeShortLink(shortCode);
+                    setShortUrl('');
+                    setShortCode('');
+                    say('Enlace corto revocado');
+                  } catch {
+                    say('No se pudo revocar el enlace corto');
+                  } finally {
+                    setShortBusy(false);
+                  }
+                }}
+              >Revocar enlace corto</Button>
+              <span style={{ fontSize: 12, color: colors.muted, wordBreak: 'break-all' }}>Enlace largo: {shareUrl}</span>
+            </div>
+          )}
         </div>
       </Reveal>
 

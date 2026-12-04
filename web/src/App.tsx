@@ -22,6 +22,7 @@ const NovedadesPage = lazy(() => import('./features/changelog/NovedadesPage'));
 const FuncionesPage = lazy(() => import('./features/guide/FuncionesPage'));
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'));
 const GamePage = lazy(() => import('./features/game/GamePage'));
+const ShortLinkPage = lazy(() => import('./features/shortlink/ShortLinkPage'));
 const ReportPage = lazy(() => import('./features/report/ReportPage'));
 const RankingsPage = lazy(() => import('./features/rankings/RankingsPage'));
 const RulesPage = lazy(() => import('./features/rules/RulesPage'));
@@ -165,7 +166,7 @@ const BASE_TITLE = 'AllianceHub — Torneos, rankings y alianzas de Supremacy 19
 const DEFAULT_DESC = 'Plataforma oficial de competición para alianzas de Supremacy 1914: torneos y partidas con resultados verificados, rankings por bajas efectivas, strikes y sanciones con evidencia, reglamento y gestión de alianzas.';
 
 // Rutas privadas: se sirven (SPA) pero se piden NO indexar.
-const NOINDEX_PREFIXES = ['/admin', '/login', '/registro', '/mi-espacio', '/oficial', '/alianza', '/reset-password', '/chat', '/reportar', '/perfil', '/cuenta'];
+const NOINDEX_PREFIXES = ['/admin', '/login', '/registro', '/mi-espacio', '/oficial', '/alianza', '/reset-password', '/chat', '/reportar', '/perfil', '/cuenta', '/j'];
 
 const PUBLIC_TITLES: [RegExp, string][] = [
   [/^\/partidas\/.+/, 'Partida · AllianceHub'],
@@ -465,6 +466,7 @@ export default function App() {
           <Route path="/partidas" element={<DashboardPage />} />
           <Route path="/partidas/nueva" element={<CreateMatchRequestPage />} />
           <Route path="/partidas/:id" element={<GamePage />} />
+          <Route path="/j/:code" element={<ShortLinkPage />} />
           <Route path="/novedades" element={<NovedadesPage />} />
           <Route path="/info" element={<InfoPage />} />
           <Route path="/funciones" element={<FuncionesPage />} />
