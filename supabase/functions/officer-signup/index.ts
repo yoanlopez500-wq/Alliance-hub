@@ -16,10 +16,19 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  'Access-Control-Allow-Origin': 'https://alliancehub.app',
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+// L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
+// el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
+// al origen de la peticion cuando esta en la lista.
+const ALLOWED_ORIGINS = [
+  'https://alliancehub.app',
+  'https://tactics.alliancehub.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
 
 function json(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -32,6 +41,7 @@ const DEFAULT_OFFICER_PERMS = {
 };
 
 Deno.serve(async (req: Request) => {
+  const res = await (async (): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Metodo no permitido" }, 400);
 
@@ -109,6 +119,25 @@ Deno.serve(async (req: Request) => {
     inviteId = invite.id;
   }
 
+  // H3 (3 dic 2026): si quien se registra trae sesion de jugador (header
+  // Player pid:token), tiene que ser el jugador al que va dirigido el codigo
+  // o el nombramiento. Sin sesion, el flujo sigue igual que antes: el codigo
+  // del lider es la prueba. Nunca se pide contrasena ni se cambia el flujo.
+  const officerPlayerAuth = req.headers.get("authorization") ?? "";
+  const officerPlayerMatch = officerPlayerAuth.match(/^Player (\d+):(.+)$/);
+  if (officerPlayerMatch) {
+    const pid = Number(officerPlayerMatch[1]);
+    const ptoken = officerPlayerMatch[2];
+    const { data: tok } = await supabaseAdmin
+      .from("player_tokens")
+      .select("player_id")
+      .eq("token", ptoken)
+      .maybeSingle();
+    if (!tok || Number((tok as { player_id: number }).player_id) !== pid || pid !== playerId) {
+      return json({ error: "La sesión de jugador no coincide con el jugador de esta invitación" }, 403);
+    }
+  }
+
   // 2) Crear usuario auth (email_confirm: entra directo)
   const { data: created, error: userErr } = await supabaseAdmin.auth.admin.createUser({
     email, password, email_confirm: true,
@@ -172,4 +201,8 @@ Deno.serve(async (req: Request) => {
   } catch (e) { console.error("audit warning:", e); }
 
   return json({ ok: true, userId }, 200);
+  })();
+  const origin = req.headers.get('origin');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
+  return res;
 });

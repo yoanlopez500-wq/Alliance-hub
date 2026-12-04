@@ -154,7 +154,10 @@ export async function subscribePush(
     }
 
     onStep?.('guardar');
-    try { await publicDb.from('push_subscriptions').delete().eq('endpoint', json.endpoint); } catch { /* no critico */ }
+    // M3 (3 dic 2026): el DELETE directo quedo solo para staff. Borrar solo
+    // tu propio endpoint va por la RPC que ya existia (la posesion del
+    // endpoint ES la prueba).
+    try { await publicDb.rpc('delete_push_subscription', { p_endpoint: json.endpoint }); } catch { /* no critico */ }
     const { error } = await withTimeout<{ error: { message: string } | null }>(
       Promise.resolve(publicDb.from('push_subscriptions').insert({
         endpoint: json.endpoint,

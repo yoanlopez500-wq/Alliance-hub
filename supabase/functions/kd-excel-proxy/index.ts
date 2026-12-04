@@ -16,11 +16,20 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 // (api_import_acquire), igual para los 3 resources.
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://alliancehub.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Expose-Headers': 'Retry-After',
 }
+// L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
+// el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
+// al origen de la peticion cuando esta en la lista.
+const ALLOWED_ORIGINS = [
+  'https://alliancehub.app',
+  'https://tactics.alliancehub.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
 
 const RATE_LIMIT_SECONDS = 15
 
@@ -46,12 +55,42 @@ function jsonResponse(status: number, payload: unknown, extraHeaders: Record<str
   })
 }
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
+  const res = await (async (): Promise<Response> => {
   // Handle preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
   if (req.method !== 'GET') return jsonResponse(405, { error: 'Metodo no permitido' })
+
+  // L6 (3 dic 2026): el proxy ya no es abierto. Exige sesion de jugador
+  // (header Player pid:token, verificado en player_tokens) o sesion Auth de
+  // Supabase (JWT). Sin sesion, 401. El frontend (apiImport.ts) manda el
+  // header cuando hay sesion. El rate limit global de 15s sigue igual.
+  {
+    const playerAuth = req.headers.get('authorization') ?? ''
+    const playerMatch = playerAuth.match(/^Player (\d+):(.+)$/)
+    let authorized = false
+    const supabaseUrlEarly = Deno.env.get('SUPABASE_URL')
+    const serviceRoleKeyEarly = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+    if (playerMatch && supabaseUrlEarly && serviceRoleKeyEarly) {
+      const adminEarly = createClient(supabaseUrlEarly, serviceRoleKeyEarly)
+      const { data: tok } = await adminEarly
+        .from('player_tokens')
+        .select('player_id')
+        .eq('token', playerMatch[2])
+        .maybeSingle()
+      authorized = !!tok && Number((tok as { player_id: number }).player_id) === Number(playerMatch[1])
+    } else if (playerAuth.startsWith('Bearer ') && supabaseUrlEarly) {
+      const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+      const userClient = createClient(supabaseUrlEarly, anonKey, {
+        global: { headers: { Authorization: playerAuth } },
+      })
+      const { data: userData } = await userClient.auth.getUser()
+      authorized = !!userData?.user
+    }
+    if (!authorized) return jsonResponse(401, { error: 'Inicia sesion para importar datos de partida' })
+  }
 
   const { searchParams } = new URL(req.url)
   const gameId = searchParams.get('gameId')
@@ -120,4 +159,8 @@ Deno.serve(async (req) => {
   } catch (err) {
     return jsonResponse(500, { error: (err as Error).message })
   }
-})
+  })();
+  const origin = req.headers.get('origin');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
+  return res;
+});

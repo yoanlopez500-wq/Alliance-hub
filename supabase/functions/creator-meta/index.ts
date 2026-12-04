@@ -37,13 +37,25 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
+
+// L5 (3 dic 2026): comparacion en tiempo constante para secretos. '!=='
+// filtra por tiempo segun donde difieren las cadenas; esto no.
+function timingSafeEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  if (ea.length !== eb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ eb[i];
+  return diff === 0;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
   if (!SUPA_URL || !SERVICE_KEY) return json({ error: 'missing env' }, 500)
 
   const cfg = (await db('discord_config?key=in.(hook_secret)&select=key,value')) as { key: string; value: string }[]
   const secret = cfg?.[0]?.value
-  if (!secret || req.headers.get('x-hook-secret') !== secret) return json({ error: 'unauthorized' }, 401)
+  if (!secret || !timingSafeEqual(req.headers.get('x-hook-secret') ?? '', secret)) return json({ error: 'unauthorized' }, 401)
 
   let body: { event?: string; profile_id?: string }
   try {

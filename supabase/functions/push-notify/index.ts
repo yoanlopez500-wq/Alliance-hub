@@ -5,9 +5,30 @@ import webpush from 'npm:web-push@3'
 // El secreto NO va en el codigo: vive en public.push_config (tabla sellada por RLS,
 // solo legible con service role). Rotarlo = UPDATE en la BD, sin redesplegar.
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://alliancehub.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-hook-secret',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+// L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
+// el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
+// al origen de la peticion cuando esta en la lista.
+const ALLOWED_ORIGINS = [
+  'https://alliancehub.app',
+  'https://tactics.alliancehub.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
+
+// L5 (3 dic 2026): comparar el secreto en tiempo constante, para que no se
+// pueda adivinar letra por letra midiendo cuanto tarda la respuesta.
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const x = enc.encode(a);
+  const y = enc.encode(b);
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -115,7 +136,7 @@ async function sendToSubs(
   return { sent, failed }
 }
 
-Deno.serve(async (req: Request) => {
+async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -134,7 +155,7 @@ Deno.serve(async (req: Request) => {
     .eq('key', 'hook_secret')
     .maybeSingle()
   if (secretErr) return json({ error: `hook_secret lookup failed: ${secretErr.message}` }, 500)
-  if (!secretRow || req.headers.get('x-hook-secret') !== secretRow.value) {
+  if (!secretRow || !timingSafeEqual(req.headers.get('x-hook-secret') ?? '', secretRow.value)) {
     return json({ error: 'unauthorized' }, 401)
   }
 
@@ -637,4 +658,17 @@ Deno.serve(async (req: Request) => {
   }
 
   return json({ success: true, sent, failed, total: subs.length })
+}
+
+// L2 (3 dic 2026): el wrapper ajusta Access-Control-Allow-Origin al origen
+// de la peticion cuando esta en la lista; si no, queda el de por defecto.
+Deno.serve(async (req: Request) => {
+  const res = await handler(req);
+  const origin = req.headers.get('origin');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', origin);
+    return new Response(res.body, { status: res.status, headers });
+  }
+  return res;
 })

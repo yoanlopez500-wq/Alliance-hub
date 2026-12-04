@@ -7,6 +7,13 @@
     <meta name="description" content="Plataforma oficial de competición para alianzas de Supremacy 1914: torneos y partidas con resultados verificados, rankings por bajas efectivas, strikes y sanciones con evidencia, reglamento y gestión de alianzas." />
     <link rel="canonical" href="https://alliancehub.app/" />
     <meta name="theme-color" content="#0a0e27" />
+    <!-- L1 (3 dic 2026): primera CSP. Bloquea scripts/objetos de origenes que
+         no estan en la lista (mitiga XSS que robaria el token de localStorage).
+         Se deja 'unsafe-inline' en script/style porque el snippet de gtag y
+         los estilos en linea de React lo necesitan; endurecerlo con hashes es
+         trabajo posterior. frame-ancestors no vale en meta: va por cabecera
+         del hosting cuando se pueda. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.google-analytics.com https://region1.google-analytics.com; font-src 'self' data:; media-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self';" />
     <meta name="robots" content="index, follow" />
 
     <!-- Google tag (gtag.js) — flujo AllianceHub.app -->

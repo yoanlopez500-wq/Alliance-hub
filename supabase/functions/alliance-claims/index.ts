@@ -24,10 +24,19 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  'Access-Control-Allow-Origin': 'https://alliancehub.app',
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+// L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
+// el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
+// al origen de la peticion cuando esta en la lista.
+const ALLOWED_ORIGINS = [
+  'https://alliancehub.app',
+  'https://tactics.alliancehub.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
 
 function json(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -82,6 +91,7 @@ async function audit(
 }
 
 Deno.serve(async (req: Request) => {
+  const res = await (async (): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Método no permitido" }, 400);
 
@@ -382,4 +392,8 @@ Deno.serve(async (req: Request) => {
   }
 
   return json({ error: "Acción no reconocida" }, 400);
+  })();
+  const origin = req.headers.get('origin');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
+  return res;
 });
