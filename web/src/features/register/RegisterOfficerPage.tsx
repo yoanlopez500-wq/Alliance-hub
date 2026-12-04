@@ -3,7 +3,7 @@ import { useSearchParams, Link, Navigate } from 'react-router-dom';
 import { styles, colors } from '../../theme';
 import { Input } from '../../components/Field';
 import Button from '../../components/Button';
-import { publicDb } from '../../lib/api';
+import { publicDb, getSessionToken, getStoredPlayerId } from '../../lib/api';
 
 /**
  * Registro de OFICIAL por invitacion de su lider (decision del usuario):
@@ -55,9 +55,18 @@ export default function RegisterOfficerPage() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
+      // H3 (3 dic 2026): si hay sesion de jugador, se manda para que el
+      // servidor compruebe que eres el jugador de la invitacion. Sin sesion,
+      // el flujo sigue igual: el codigo del lider es la prueba.
+      const pid = getStoredPlayerId();
+      const ptoken = getSessionToken();
       const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL ?? ''}/functions/v1/officer-signup`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '' },
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY ?? '',
+          ...(pid && ptoken ? { Authorization: `Player ${pid}:${ptoken}` } : {}),
+        },
         body: JSON.stringify(nominationId
           ? { email, password, displayName, nominationId }
           : { email, password, inviteCode: code, displayName }),

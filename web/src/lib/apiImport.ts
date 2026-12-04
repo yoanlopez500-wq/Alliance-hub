@@ -1,4 +1,4 @@
-import { SUPABASE_URL } from './api';
+import { SUPABASE_URL, publicDb, getSessionToken, getStoredPlayerId } from './api';
 import { slugifyHeader, KD_REGEX } from './importer/text';
 
 /**
@@ -29,6 +29,23 @@ export class ApiImportRateLimited extends Error {
   }
 }
 
+/**
+ * L6 (3 dic 2026): kd-excel-proxy ya no es abierto, exige sesion. Se manda
+ * la sesion de jugador (Player pid:token) si la hay, y si no, el JWT de
+ * Supabase (staff). Sin sesion, el proxy responde 401.
+ */
+async function proxyAuthHeaders(): Promise<Record<string, string>> {
+  const pid = getStoredPlayerId();
+  const token = getSessionToken();
+  if (pid && token) return { Authorization: `Player ${pid}:${token}` };
+  try {
+    const { data } = await publicDb.auth.getSession();
+    const jwt = data.session?.access_token;
+    if (jwt) return { Authorization: `Bearer ${jwt}` };
+  } catch { /* sin sesion: el proxy responde 401 */ }
+  return {};
+}
+
 export interface ApiImportRow { player_id: number; kills: number; deaths: number; nation?: string; units?: ApiImportUnit[] }
 export interface ApiImportUnit { unit_key: string; kills: number; deaths: number }
 
@@ -42,7 +59,9 @@ export interface ApiImportUnit { unit_key: string; kills: number; deaths: number
 export async function fetchKdRows(gameId: string): Promise<ApiImportRow[]> {
   const XLSX = await import('xlsx');
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/kd-excel-proxy?gameId=${encodeURIComponent(gameId)}`);
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/kd-excel-proxy?gameId=${encodeURIComponent(gameId)}`, {
+    headers: await proxyAuthHeaders(),
+  });
   if (res.status === 429) {
     const retryAfter = parseInt(res.headers.get('Retry-After') || String(API_IMPORT_MIN_SECONDS), 10) || API_IMPORT_MIN_SECONDS;
     throw new ApiImportRateLimited(retryAfter);
@@ -134,7 +153,9 @@ export async function fetchKdRows(gameId: string): Promise<ApiImportRow[]> {
 
 async function apiFetchJson(path: string, attempts = 4): Promise<any> {
   for (let i = 0; i < attempts; i++) {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/kd-excel-proxy?${path}`);
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/kd-excel-proxy?${path}`, {
+      headers: await proxyAuthHeaders(),
+    });
     if (res.status === 429) {
       const retryAfter = parseInt(res.headers.get('Retry-After') || String(API_IMPORT_MIN_SECONDS), 10) || API_IMPORT_MIN_SECONDS;
       if (i === attempts - 1) throw new ApiImportRateLimited(retryAfter);

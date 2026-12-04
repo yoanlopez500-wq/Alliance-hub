@@ -134,8 +134,10 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
       const endpoint = sub?.toJSON()?.endpoint;
       if (sub) await sub.unsubscribe();
       if (endpoint) {
+        // M3 (3 dic 2026): el DELETE directo quedo solo para staff. Se borra
+        // solo tu propio endpoint, por la RPC que ya existia: la posesion del
+        // endpoint ES la prueba.
         try { await publicDb.rpc('delete_push_subscription', { p_endpoint: endpoint }); } catch { /* ignore */ }
-        try { await publicDb.from('push_subscriptions').delete().eq('endpoint', endpoint); } catch { /* ignore */ }
       }
       localStorage.removeItem(FLAG_KEY);
       return true;

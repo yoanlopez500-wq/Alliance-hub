@@ -17,10 +17,19 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  'Access-Control-Allow-Origin': 'https://alliancehub.app',
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+// L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
+// el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
+// al origen de la peticion cuando esta en la lista.
+const ALLOWED_ORIGINS = [
+  'https://alliancehub.app',
+  'https://tactics.alliancehub.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
 
 function jsonResponse(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -72,6 +81,7 @@ type AllianceRow = {
 };
 
 Deno.serve(async (req: Request) => {
+  const res = await (async (): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -144,8 +154,10 @@ Deno.serve(async (req: Request) => {
   );
 
   // 2. Sesion de jugador (si la hay): el ID de Supremacy tiene que coincidir
-  // con la sesion. Sin sesion, el ID es solo una declaracion (como el
-  // self-link de staff en complete-leader-signup) y se valida aparte.
+  // con la sesion. H3 (3 dic 2026): si se declara un ID de Supremacy, la
+  // sesion de jugador valida ES obligatoria — un ID declarado sin sesion ya
+  // no vale para vincular la cuenta de lider. Sin ID declarado, el registro
+  // sigue igual que antes (lider sin ID de juego).
   let supremacyId: number | null = null;
   if (body.supremacyId != null && body.supremacyId !== "") {
     const parsed = Number(body.supremacyId);
@@ -156,6 +168,9 @@ Deno.serve(async (req: Request) => {
   }
   const playerAuth = req.headers.get("authorization") ?? "";
   const playerMatch = playerAuth.match(/^Player (\d+):(.+)$/);
+  if (supremacyId != null && !playerMatch) {
+    return jsonResponse({ error: "Para vincular un ID de Supremacy, inicia sesión como jugador con ese ID y vuelve a intentarlo." }, 401);
+  }
   if (playerMatch) {
     const pid = Number(playerMatch[1]);
     const token = playerMatch[2];
@@ -463,4 +478,8 @@ Deno.serve(async (req: Request) => {
     alliance_id: allianceId,
     flags: flags.map((f) => f.level),
   }, 200);
+  })();
+  const origin = req.headers.get('origin');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
+  return res;
 });

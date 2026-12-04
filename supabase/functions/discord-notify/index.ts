@@ -8,10 +8,19 @@ const SUPA_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://alliancehub.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-hook-secret',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
+// L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
+// el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
+// al origen de la peticion cuando esta en la lista.
+const ALLOWED_ORIGINS = [
+  'https://alliancehub.app',
+  'https://tactics.alliancehub.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+];
 
 const BRAND = 0x2b9348
 const SITE = 'https://alliancehub.app'
@@ -83,13 +92,26 @@ function embed(title: string, description: string, extra: Record<string, unknown
   return { title: title.slice(0, 256), description: description.slice(0, 4096), color: BRAND, ...extra }
 }
 
+
+// L5 (3 dic 2026): comparacion en tiempo constante para secretos. '!=='
+// filtra por tiempo segun donde difieren las cadenas; esto no.
+function timingSafeEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  if (ea.length !== eb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ea.length; i++) diff |= ea[i] ^ eb[i];
+  return diff === 0;
+}
+
 Deno.serve(async (req: Request) => {
+  const res = await (async (): Promise<Response> => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405)
   if (!SUPA_URL || !SERVICE_KEY) return json({ error: 'missing env' }, 500)
 
   const cfg = await getConfig(['hook_secret', 'bot_token'])
-  if (!cfg['hook_secret'] || req.headers.get('x-hook-secret') !== cfg['hook_secret']) {
+  if (!cfg['hook_secret'] || !timingSafeEqual(req.headers.get('x-hook-secret') ?? '', String(cfg['hook_secret']))) {
     return json({ error: 'unauthorized' }, 401)
   }
   botToken = cfg['bot_token'] ?? ''
@@ -466,4 +488,8 @@ Deno.serve(async (req: Request) => {
     }
   }
   return json({ ok: true, posted, total: targets.length })
-})
+  })();
+  const origin = req.headers.get('origin');
+  if (origin && ALLOWED_ORIGINS.includes(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
+  return res;
+});

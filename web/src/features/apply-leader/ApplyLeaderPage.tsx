@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { publicDb, getSessionToken } from '../../lib/api';
 import { usePlayerSession, getStoredPlayerName } from '../../lib/playerSession';
 import { formatDateTime } from '../../lib/format';
 import { colors, styles } from '../../theme';
@@ -33,7 +33,7 @@ export default function ApplyLeaderPage() {
   const { session, loading } = usePlayerSession();
   const playerId = session?.playerId ?? null;
   const [request, setRequest] = useState<LeaderRequest | null | undefined>(undefined);
-  const [invite, setInvite] = useState<{ code: string; used: boolean; expired: boolean; expires_at: string } | null>(null);
+  const [invite, setInvite] = useState<{ code: string | null; used: boolean; expired: boolean; expires_at: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -48,7 +48,10 @@ export default function ApplyLeaderPage() {
       setRequest(req);
       if (req?.status === 'approved') {
         try {
-          const { data: inv } = await publicDb.rpc('get_player_invite_status', { p_player_id: pid });
+          // H1 (3 dic 2026): el codigo solo se devuelve si quien llama prueba
+          // ser ese jugador (token de sesion). Sin token, la RPC devuelve el
+          // estado con code NULL y la pagina muestra que pida el codigo a su lider.
+          const { data: inv } = await publicDb.rpc('get_player_invite_status', { p_player_id: pid, p_token: getSessionToken() });
           setInvite(inv && inv.length > 0 ? inv[0] : null);
         } catch (e) { console.error('[ApplyLeader] invite:', e); }
       }
@@ -183,6 +186,11 @@ export default function ApplyLeaderPage() {
                     Tu codigo de invitacion vencio{invite.expires_at ? ` el ${formatDateTime(invite.expires_at)}` : ''}.
                     Pide a un superadmin que lo regenere desde «Solicitudes de lider» (boton ⟳ Regenerar invite) y vuelve a esta pagina.
                   </p>
+                ) : !invite.code ? (
+                  <p style={{ color: colors.muted, fontSize: 13, margin: 0 }}>
+                    Tu invitación está lista, pero el código solo lo ve el líder que la generó.
+                    Pídele el código a tu líder o a un superadmin para completar tu registro.
+                  </p>
                 ) : (
                   <>
                     <p style={{ color: colors.muted, fontSize: 13 }}>
@@ -190,13 +198,13 @@ export default function ApplyLeaderPage() {
                       {invite.expires_at ? ` (vence el ${formatDateTime(invite.expires_at)})` : ''}:
                     </p>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0', flexWrap: 'wrap' }}>
-                      <code style={{ fontFamily: 'monospace', fontSize: 15, background: colors.bg, padding: '4px 12px', borderRadius: 6, border: `1px solid ${colors.border}`, color: colors.accent }}>{invite.code}</code>
+                      <code style={{ fontFamily: 'monospace', fontSize: 15, background: colors.bg, padding: '4px 12px', borderRadius: 6, border: `1px solid ${colors.border}`, color: colors.accent }}>{invite.code ?? ''}</code>
                       <button
-                        onClick={() => { navigator.clipboard?.writeText(invite.code); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
+                        onClick={() => { navigator.clipboard?.writeText(invite.code ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
                         style={{ ...styles.btnGhost, padding: '4px 10px', fontSize: 12 }}
                       >{copied ? '¡Copiado!' : 'Copiar'}</button>
                     </div>
-                    <Link to={`/registro/lider?code=${invite.code}`} style={{ ...styles.btnPrimary, display: 'inline-block', padding: '10px 18px', textDecoration: 'none', fontSize: 14, marginTop: 6 }}>
+                    <Link to={`/registro/lider?code=${invite.code ?? ''}`} style={{ ...styles.btnPrimary, display: 'inline-block', padding: '10px 18px', textDecoration: 'none', fontSize: 14, marginTop: 6 }}>
                       Continuar: completar mi registro de lider →
                     </Link>
                   </>

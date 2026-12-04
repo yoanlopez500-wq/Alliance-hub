@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./api', () => ({ SUPABASE_URL: 'https://ejemplo.test' }));
+vi.mock('./api', () => ({
+  SUPABASE_URL: 'https://ejemplo.test',
+  publicDb: { auth: { getSession: async () => ({ data: { session: null } }) } },
+  getSessionToken: () => null,
+  getStoredPlayerId: () => null,
+}));
 vi.mock('xlsx', () => ({
   read: () => ({ SheetNames: ['Hoja'], Sheets: { Hoja: {} } }),
   utils: { sheet_to_json: () => [['UID', 'Infantería', 'Total'], [123, '4/2', '4/2']] },
