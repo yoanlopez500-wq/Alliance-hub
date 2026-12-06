@@ -59,6 +59,7 @@ const AdminDuelManagerPage = lazy(() => import('./features/admin/AdminDuelManage
 const AdminRankingsPage = lazy(() => import('./features/admin/AdminRankingsPage'));
 const AdminPrestigesPage = lazy(() => import('./features/admin/AdminPrestigesPage'));
 const AdminImportPage = lazy(() => import('./features/admin/AdminImportPage'));
+const AdminExternalGamesPage = lazy(() => import('./features/admin/AdminExternalGamesPage'));
 const AdminAuditLogPage = lazy(() => import('./features/admin/AdminAuditLogPage'));
 const AdminChatPage = lazy(() => import('./features/admin/AdminChatPage'));
 const LeaderDashboardPage = lazy(() => import('./features/admin/LeaderDashboardPage'));
@@ -526,6 +527,7 @@ export default function App() {
           <Route path="/admin/rankings" element={<AdminRankingsPage />} />
           <Route path="/admin/prestigios" element={<AdminPrestigesPage />} />
           <Route path="/admin/import" element={<AdminImportPage />} />
+          <Route path="/admin/eventos-externos" element={<AdminExternalGamesPage />} />
           <Route path="/admin/chat" element={<AdminChatPage />} />
           <Route path="/admin/leader-dashboard" element={<LeaderDashboardPage />} />
           {/* Alias en ingles: redirigen a las paginas unificadas. */}
