@@ -16,6 +16,7 @@ const SECTIONS: Section[] = [
       { to: '/admin/leader-dashboard', label: 'Panel de líder', desc: 'Miembros, solicitudes y partidas de tu alianza' },
       { to: '/admin/jugadores', label: 'Jugadores', desc: 'Gestión de jugadores y bans' },
       { to: '/admin/partidas', label: 'Partidas', desc: 'Lista, detalle, importación (CSV/API) y ganadores' },
+      { to: '/admin/eventos-externos', label: 'Eventos externos', desc: 'Torneos aliados por JSON o manual, con GID privado y cola de registros' },
       { to: '/admin/alianzas', label: 'Alianzas', desc: 'Directorio y edición de alianzas' },
       { to: '/admin/miembros', label: 'Miembros de alianzas', desc: 'Asignación y estado de miembros' },
       { to: '/admin/admins', label: 'Administradores', desc: 'Cuentas administrativas y roles' },
