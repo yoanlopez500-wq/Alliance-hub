@@ -254,7 +254,7 @@ ese torneo tiene 32 alianzas y ese GID es una sola partida del mismo.
 Dejarlo marcado como "por confirmar con Yoan" y no ponerlo en ningún JSON
 hasta que él lo confirme.
 
-## 6. Registros deportivos: la cola (no disparar todo a la vez)
+## 6. Registros deportivos: la cola y el freno en la base de datos
 
 El importador de registros (el que pide los datos a Manolo por el proxy) no
 dispara todas las peticiones a la vez cuando un evento tiene varios GIDs o
@@ -262,20 +262,80 @@ cuando se piden los registros de varios eventos a la vez. Arma una cola y
 procesa **de uno en uno, en orden**:
 
 - Estado por GID: `pendiente` → `en curso` → `hecho` / `fallido` (con
-  reintento manual). Un fallo no para la cola: se sigue con el siguiente.
+  reintento manual) / `ya obtenido hoy`. Un fallo no para la cola: se sigue
+  con el siguiente. Un GID ya obtenido hoy no se vuelve a pedir: queda
+  marcado con su motivo y su próxima hora permitida.
 - Intervalo entre peticiones **configurable** en el panel (pestaña Registros).
-  Por defecto conservador: **20 s**, mínimo **15 s** (el proxy del repo,
-  `kd-excel-proxy`, ya limita a 1 petición cada 15 s en todo el sitio y
-  responde 429 con `Retry-After`).
+  Por defecto **90 s**, mínimo **90 s**.
 - Botón **"Obtener registros"** encola, no dispara en paralelo. Hay que
   pulsar **Iniciar**; se puede **Detener** y **Reintentar fallidos**.
 
-### LÍMITE DE MANOLO: pendiente de confirmar
+### LÍMITES CONFIRMADOS (Yoan, 6 dic 2026)
 
-> **Yoan todavía no ha confirmado el límite exacto que le dijo Manolo
-> (peticiones por minuto, espera entre peticiones, etc.). No inventar ningún
-> número.** Cuando lo confirme, ponerlo aquí y en el intervalo por defecto
-> del panel, sin tocar la lógica de la cola.
+- **Manolo dijo: 10 s entre peticiones.** Es el mínimo que puso él.
+- **Yoan es más estricto, para cuidar la infraestructura de Manolo:**
+  **90 s entre partidas distintas** (1 petición cada minuto y medio) y
+  **1 sola obtención de registros por partida (por GID) al día**.
+- **La cola usa los 90 s y el 1/día por GID, NO los 10 s.** Los 10 s quedan
+  documentados como el mínimo de Manolo, no como valor usable.
+- El "día" se cuenta en **hora de Nueva York** (America/New_York), la zona
+  de Yoan: un GID pedido hoy no se puede volver a pedir hasta mañana 00:00
+  de Nueva York.
+
+### El freno vive en la base de datos, no en el frontend
+
+El JS del panel se puede saltar o reiniciar (recargar la página, llamar al
+proxy directo), así que el freno NO se confía al frontend. El panel solo
+**muestra** la cola, la última obtención y la cuenta atrás que dice el
+servidor. Lo que manda es esto:
+
+1. **Tabla `external_game_fetches`** (migración
+   `supabase/migrations/20261206_external_game_fetches.sql`): cada obtención
+   con éxito deja una fila con `game_id`, `fetched_at` y `fetch_date` (la
+   fecha de Nueva York, calculada por la propia BD). Un índice único parcial
+   `UNIQUE (game_id, fetch_date) WHERE status = 'hecho'` impone el 1/día
+   aunque dos procesos intenten registrar a la vez: la segunda inserción
+   falla. Solo las obtenciones con éxito consumen el día: un fallo (429 del
+   proxy, caída de red) NO gasta el turno, para poder reintentarlo el mismo
+   día. La tabla no tiene políticas para anon/authenticated: solo service
+   role (las edge functions) la leen y escriben, igual que
+   `external_game_data`.
+2. **Función SQL `check_external_game_fetch(p_game_id)`** (en la misma
+   migración): decide si se puede pedir ese GID ahora mismo y devuelve
+   `allowed`, `reason` (`ok` / `ya_obtenido_hoy` / `espera`),
+   `retry_after_seconds`, `next_allowed_at` y `last_fetched_at`. Es el
+   único sitio donde vive la lógica del freno.
+3. **Edge function `admin-external-games`**, acciones `check_fetch` y
+   `record_fetch` (solo staff real, como el resto del panel):
+   - `check_fetch` (antes de pedir): llama a la función SQL. Si hay que
+     esperar, devuelve además el header `Retry-After` con los segundos que
+     faltan. Si el GID ya se obtuvo hoy, devuelve `allowed: false` y no se
+     dispara la petición.
+   - `record_fetch` (después de pedir con éxito): vuelve a comprobar el
+     freno en el servidor e inserta la fila que reclama el día. Si otro
+     proceso llegó antes, la BD lo rechaza y se responde `ya_obtenido_hoy`.
+   - `list` además devuelve `fetch_state` por GID (última obtención y si
+     ya se obtuvo hoy) para que el panel lo muestre sin decidir nada.
+
+### Cómo se verifica el freno en la base de datos
+
+```sql
+-- ¿Se puede pedir este GID ahora? (lo mismo que llama check_fetch)
+select * from public.check_external_game_fetch('10894382');
+
+-- Últimas obtenciones registradas (una fila por obtención con éxito)
+select game_id, fetched_at, fetch_date, rows
+from public.external_game_fetches
+order by fetched_at desc limit 20;
+
+-- Probar el 1/día: insertar dos veces el mismo GID el mismo día.
+-- La segunda inserción debe fallar con violación de unique (23505).
+insert into public.external_game_fetches (game_id, status, rows)
+values ('99999999', 'hecho', 1);
+insert into public.external_game_fetches (game_id, status, rows)
+values ('99999999', 'hecho', 1); -- ← debe fallar
+delete from public.external_game_fetches where game_id = '99999999';
+```
 
 Lo que sí está verificado del proxy (6 dic 2026, en el repo): la Edge Function
 `kd-excel-proxy` solo acepta GET y devuelve 429 con header `Retry-After`
@@ -287,10 +347,14 @@ userID, username, victorypoints, kills, deaths, provinces won/lost y morale.
 La cola ya existe en el panel (`web/src/features/admin/externalGamesQueue.ts`,
 probada con tests) y hoy descarga por GID con el importador K/D que ya hay en
 el repo (`fetchKdRows` → `kd-excel-proxy`) y muestra cuántas filas llegaron.
-Lo que **falta** y no está en este PR:
+El panel ya llama a `check_fetch` antes de cada petición y a `record_fetch`
+después de cada éxito. Lo que **falta** y no está en este PR:
 
 1. Conectar el fetcher de la cola al endpoint de Manolo `/excel countries`
    (hoy el fetcher es intercambiable: cambiar solo esa función, no la cola).
+   **Ese futuro endpoint de importación debe llamar a `check_fetch` antes
+   de pedir a Manolo y a `record_fetch` después: es el que pedirá de verdad,
+   y la DB es la que manda aunque alguien se salte el panel.**
 2. Guardar los registros descargados como clasificación del evento en la base
    (tabla/UX para eso aún no existe; la cola por ahora solo muestra el conteo
    de filas por GID).

@@ -17,8 +17,10 @@ import {
   DEFAULT_QUEUE_INTERVAL_SECONDS,
   MIN_QUEUE_INTERVAL_SECONDS,
   buildQueue,
+  nextAllowedAtFor,
   retryFailed,
   runQueue,
+  type PrecheckResult,
   type QueueItem,
 } from './externalGamesQueue';
 
@@ -35,7 +37,14 @@ import {
  * un solo GID por evento, y NUNCA se muestra en listados ni en público.
  *
  * Registros deportivos: la cola pide los datos de uno en uno por el proxy
- * (fetchKdRows → kd-excel-proxy). No dispara peticiones en paralelo.
+ * (fetchKdRows → kd-excel-proxy). No dispara peticiones en paralelo. El
+ * freno NO vive aquí: vive en la BD (tabla external_game_fetches + función
+ * check_external_game_fetch) y en la edge function (check_fetch /
+ * record_fetch). El panel solo muestra la cola, la última obtención y la
+ * cuenta atrás que dice el servidor. Límites (Yoan, 6 dic 2026): 90 s
+ * entre partidas distintas y 1 obtención por GID al día (día de Nueva
+ * York). Manolo pidió 10 s como mínimo (MANOLO_MIN_INTERVAL_SECONDS, solo
+ * documentado); la cola usa los 90 s, no los 10 s.
  */
 
 interface ListedEvent {
@@ -101,6 +110,9 @@ function AdminExternalGames() {
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [queueRunning, setQueueRunning] = useState(false);
   const [queueInterval, setQueueInterval] = useState(DEFAULT_QUEUE_INTERVAL_SECONDS);
+  // Última obtención por GID según el servidor (list → fetch_state). El
+  // panel la muestra; no decide con ella: la decisión es de check_fetch.
+  const [fetchState, setFetchState] = useState<Record<string, { last_fetched_at: string; fetched_today: boolean }>>({});
   const queueStop = useRef(false);
 
   const load = useCallback(async () => {
@@ -109,6 +121,7 @@ function AdminExternalGames() {
     try {
       const res = await edgeCallAuthed('admin-external-games', { action: 'list' });
       setEvents((res.events ?? []) as ListedEvent[]);
+      setFetchState((res.fetch_state ?? {}) as Record<string, { last_fetched_at: string; fetched_today: boolean }>);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar los eventos');
     } finally {
@@ -254,7 +267,8 @@ function AdminExternalGames() {
 
   // ---- Cola de registros ----
   // El listado solo trae has_game_id (sí/no): el GID real se resuelve aquí,
-  // en el detalle admin, antes de encolar. En la cola ya viaja el GID.
+  // en el detalle admin, antes de encolar. En la cola ya viaja el GID, con
+  // su última obtención según el servidor (fetch_state) para mostrarla.
   const enqueueAll = async () => {
     const withGid = events.filter((e) => e.has_game_id);
     if (withGid.length === 0) {
@@ -264,11 +278,15 @@ function AdminExternalGames() {
     setError(null);
     setBusy(true);
     try {
-      const items: { gameId: string; label: string }[] = [];
+      const items: { gameId: string; label: string; lastFetchedAt?: string | null }[] = [];
       for (const ev of withGid) {
         const res = await edgeCallAuthed('admin-external-games', { action: 'get', source: ev.source, external_id: ev.external_id });
         if (typeof res.game_id === 'string' && res.game_id) {
-          items.push({ gameId: res.game_id, label: `${ev.title} (${ev.external_id}) · GID ${res.game_id}` });
+          items.push({
+            gameId: res.game_id,
+            label: `${ev.title} (${ev.external_id}) · GID ${res.game_id}`,
+            lastFetchedAt: fetchState[res.game_id]?.last_fetched_at ?? null,
+          });
         }
       }
       if (items.length === 0) {
@@ -288,19 +306,47 @@ function AdminExternalGames() {
     if (queue.length === 0 || queueRunning) return;
     setQueueRunning(true);
     queueStop.current = false;
+    // Chequeo en el servidor antes de cada petición: la DB manda. Si el
+    // servidor dice que faltan segundos o que ya se obtuvo hoy, la cola
+    // lo refleja sin disparar la petición (ver externalGamesQueue.ts).
+    const precheck = async (gid: string): Promise<PrecheckResult> => {
+      const r = await edgeCallAuthed('admin-external-games', { action: 'check_fetch', game_id: gid });
+      return {
+        allowed: r.allowed === true,
+        reason: r.reason ?? 'ok',
+        retryAfterSeconds: typeof r.retry_after_seconds === 'number' ? r.retry_after_seconds : 0,
+        nextAllowedAt: r.next_allowed_at ?? null,
+        lastFetchedAt: r.last_fetched_at ?? null,
+      };
+    };
+    // Después de pedir con éxito se registra la obtención en el servidor
+    // (record_fetch): ahí es donde el día queda reclamado en la BD. Si el
+    // registro falla, los datos ya llegaron igual; se avisa por consola y
+    // el freno seguirá permitiendo pedirlo (no quedó registrado).
     const fetcher = async (gid: string): Promise<number> => {
       const rows = await fetchKdRows(gid);
+      try {
+        await edgeCallAuthed('admin-external-games', { action: 'record_fetch', game_id: gid, status: 'hecho', rows: rows.length });
+      } catch (e) {
+        console.warn('No se pudo registrar la obtención en el servidor:', e);
+      }
       return rows.length;
     };
     const result = await runQueue(queue, fetcher, queueInterval, {
       onUpdate: (items) => setQueue(items),
       shouldContinue: () => !queueStop.current,
-    });
+    }, undefined, { precheck });
     setQueue(result);
     setQueueRunning(false);
     const done = result.filter((i) => i.status === 'hecho').length;
     const failed = result.filter((i) => i.status === 'fallido').length;
-    setNotice(`Cola terminada: ${done} hecho(s), ${failed} fallido(s). Los fallidos se reintentan a mano.`);
+    const already = result.filter((i) => i.status === 'ya obtenido hoy').length;
+    setNotice(
+      `Cola terminada: ${done} hecho(s), ${failed} fallido(s)` +
+      (already > 0 ? `, ${already} ya obtenido(s) hoy (se pueden pedir mañana)` : '') +
+      `. Los fallidos se reintentan a mano.`,
+    );
+    load();
   };
 
   const retryQueueFailed = () => {
@@ -550,11 +596,13 @@ function AdminExternalGames() {
           <h2 style={{ margin: '0 0 8px', fontSize: 16 }}>📊 Registros deportivos (cola)</h2>
           <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 12px', lineHeight: 1.6 }}>
             Pide los registros de cada GID <strong>de uno en uno, en orden</strong>, nunca en paralelo, para no saturar el proxy de Manolo.
-            Cada GID muestra su estado: pendiente / en curso / hecho / fallido (con reintento manual).
+            Cada GID muestra su estado: pendiente / en curso / hecho / fallido (con reintento manual) / ya obtenido hoy.
           </p>
           <p style={{ color: colors.warning, fontSize: 12, margin: '0 0 12px', lineHeight: 1.6 }}>
-            ⚠️ LÍMITE DE MANOLO: pendiente de confirmar. El proxy del repo ya limita a 1 petición cada 15 s en todo el sitio,
-            así que el intervalo mínimo aquí es 15 s. Cuando Yoan confirme el límite que le dijo Manolo, se ajusta este número.
+            ⛔ FRENO EN LA BASE DE DATOS (Yoan, 6 dic 2026): Manolo pide 10 s entre peticiones, pero Yoan es más estricto para cuidar su
+            infraestructura: <strong>90 s entre partidas distintas y 1 sola obtención por partida al día</strong> (día de Nueva York).
+            El freno lo impone la base de datos (tabla external_game_fetches) y la edge function: este panel solo muestra la cola, la última
+            obtención y la cuenta atrás que dice el servidor. Aunque se recargue la página, la DB no deja pedir dos veces el mismo GID en un día.
           </p>
           <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 12px', lineHeight: 1.6 }}>
             Por ahora la cola descarga los registros por GID y muestra cuántas filas llegaron. Guardar esos registros como
@@ -593,7 +641,9 @@ function AdminExternalGames() {
                   <th style={{ padding: '6px 8px' }}>Evento / GID</th>
                   <th style={{ padding: '6px 8px' }}>Estado</th>
                   <th style={{ padding: '6px 8px' }}>Filas</th>
-                  <th style={{ padding: '6px 8px' }}>Error</th>
+                  <th style={{ padding: '6px 8px' }}>Última obtención</th>
+                  <th style={{ padding: '6px 8px' }}>Próxima permitida</th>
+                  <th style={{ padding: '6px 8px' }}>Error / nota</th>
                 </tr>
               </thead>
               <tbody>
@@ -601,10 +651,12 @@ function AdminExternalGames() {
                   <tr key={item.gameId} style={{ borderTop: `1px solid ${colors.border}` }}>
                     <td style={{ padding: '6px 8px' }}>{item.label}</td>
                     <td style={{ padding: '6px 8px' }}>
-                      {item.status === 'hecho' ? '✅ hecho' : item.status === 'fallido' ? '❌ fallido' : item.status === 'en curso' ? '⏳ en curso' : '🕐 pendiente'}
+                      {item.status === 'hecho' ? '✅ hecho' : item.status === 'fallido' ? '❌ fallido' : item.status === 'en curso' ? '⏳ en curso' : item.status === 'ya obtenido hoy' ? '📅 ya obtenido hoy' : '🕐 pendiente'}
                     </td>
                     <td style={{ padding: '6px 8px' }}>{item.status === 'hecho' ? item.rows : '—'}</td>
-                    <td style={{ padding: '6px 8px', color: colors.danger }}>{item.error ?? ''}</td>
+                    <td style={{ padding: '6px 8px' }}>{item.lastFetchedAt ? new Date(item.lastFetchedAt).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                    <td style={{ padding: '6px 8px' }}>{(item.nextAllowedAt ?? nextAllowedAtFor(item.lastFetchedAt)) ? new Date((item.nextAllowedAt ?? nextAllowedAtFor(item.lastFetchedAt)) as string).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                    <td style={{ padding: '6px 8px', color: item.note ? colors.muted : colors.danger }}>{item.note ?? item.error ?? ''}</td>
                   </tr>
                 ))}
               </tbody>

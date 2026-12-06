@@ -12,11 +12,24 @@
 // misma definición de is_admin() tras el arreglo H2 del 3 dic 2026).
 //
 // Acciones (body JSON, siempre con JWT de Supabase Auth en Authorization):
-//   { action: 'list' }                        → eventos + has_game_id (sin el valor)
+//   { action: 'list' }                        → eventos + has_game_id (sin el valor) + fetch_state por GID
 //   { action: 'get', source, external_id }    → evento + game_id (detalle admin)
 //   { action: 'save', event: {...} }          → upsert por (source, external_id)
 //   { action: 'delete', source, external_id } → borra (la FK en cascada borra el GID)
+//   { action: 'check_fetch', game_id }        → ¿se puede pedir este GID ahora? Decide la DB.
+//   { action: 'record_fetch', game_id, ... }  → registra una obtención con éxito (reclama el día).
 // El game_id NUNCA sale en 'list' ni en ninguna vista pública: solo en 'get'.
+//
+// FRENO DE OBTENCIONES (Yoan, 6 dic 2026) — se hace cumplir AQUÍ y en la
+// BD (tabla external_game_fetches + función check_external_game_fetch,
+// migración 20261206_external_game_fetches.sql), NO en el frontend:
+// Manolo pide 10 s entre peticiones; Yoan es más estricto: 90 s entre
+// partidas distintas y 1 sola obtención por partida (GID) al día (día de
+// Nueva York). El frontend solo muestra la cola y la cuenta atrás.
+// Antes de pedir a Manolo hay que llamar a `check_fetch`; después de
+// pedir con éxito, a `record_fetch`. El futuro endpoint de importación
+// (que aún no existe) debe usar estas dos acciones: es el que pedirá de
+// verdad a Manolo, y la DB es la que manda aunque alguien se salte el panel.
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
@@ -24,6 +37,7 @@ const corsHeaders = {
   'Access-Control-Allow-Origin': 'https://alliancehub.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Expose-Headers': 'Retry-After',
 }
 // L2 (3 dic 2026): CORS ya no es '*'. Solo estos orígenes.
 const ALLOWED_ORIGINS = [
@@ -45,11 +59,23 @@ function cors(origin: string | null): Record<string, string> {
   return { ...corsHeaders, 'Access-Control-Allow-Origin': allow }
 }
 
-function json(body: Record<string, unknown>, status = 200, origin: string | null = null): Response {
+function json(body: Record<string, unknown>, status = 200, origin: string | null = null, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...cors(origin), 'Content-Type': 'application/json' },
+    headers: { ...cors(origin), 'Content-Type': 'application/json', ...extraHeaders },
   })
+}
+
+/** 'YYYY-MM-DD' de una fecha en hora de Nueva York (el "día" del límite 1/día). */
+const nyDateStr = (d: Date): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+
+type FetchCheck = {
+  allowed: boolean
+  reason: 'ok' | 'ya_obtenido_hoy' | 'espera'
+  retry_after_seconds: number
+  next_allowed_at: string | null
+  last_fetched_at: string | null
 }
 
 type AdminRow = { id: string; role: string; status: string; display_name: string | null }
@@ -218,6 +244,8 @@ Deno.serve(async (req) => {
   const action = body.action
 
   // ---- list: todos los eventos (publicados o no) + si tienen GID (sí/no, sin el valor)
+  // + estado de obtenciones por GID (última obtención y si ya se obtuvo hoy,
+  // para que el panel solo MUESTRE la cola: la decisión la toma check_fetch).
   if (action === 'list') {
     const { data: rows, error } = await supa
       .from('external_games')
@@ -226,8 +254,24 @@ Deno.serve(async (req) => {
     if (error) return json({ error: 'No se pudo listar los eventos' }, 500, origin)
     const { data: gids } = await supa.from('external_game_data').select('external_game_id')
     const withGid = new Set(((gids ?? []) as { external_game_id: string }[]).map((g) => g.external_game_id))
+    // Si la migración 20261206 aún no está aplicada, la tabla no existe:
+    // el listado sigue funcionando y fetch_state queda vacío.
+    const fetchState: Record<string, { last_fetched_at: string; fetched_today: boolean }> = {}
+    const { data: fetches } = await supa
+      .from('external_game_fetches')
+      .select('game_id, fetched_at').eq('status', 'hecho').order('fetched_at', { ascending: false })
+    const todayNy = nyDateStr(new Date())
+    for (const f of (fetches ?? []) as { game_id: string; fetched_at: string }[]) {
+      if (!fetchState[f.game_id]) {
+        fetchState[f.game_id] = {
+          last_fetched_at: f.fetched_at,
+          fetched_today: nyDateStr(new Date(f.fetched_at)) === todayNy,
+        }
+      }
+    }
     return json({
       events: (rows ?? []).map((r) => ({ ...(r as Record<string, unknown>), has_game_id: withGid.has((r as { id: string }).id) })),
+      fetch_state: fetchState,
     }, 200, origin)
   }
 
@@ -244,6 +288,67 @@ Deno.serve(async (req) => {
     const { data: gidRow } = await supa
       .from('external_game_data').select('game_id').eq('external_game_id', (row as { id: string }).id).maybeSingle()
     return json({ event: row, game_id: (gidRow as { game_id: string } | null)?.game_id ?? null }, 200, origin)
+  }
+
+  // ---- check_fetch: ¿se puede pedir este GID ahora? Decide la BD
+  // (función check_external_game_fetch). Devuelve 200 siempre con la
+  // decisión; si hay que esperar, además header Retry-After con los
+  // segundos que faltan. El futuro endpoint de importación debe llamar
+  // aquí ANTES de pedir a Manolo y traducir allowed:false + reason
+  // 'espera' en un 429; 'ya_obtenido_hoy' no se reintenta hoy.
+  if (action === 'check_fetch') {
+    const gameId = s(body.game_id ?? body.gameId ?? '', 20)
+    if (!GAME_ID_RE.test(gameId)) return json({ error: 'game_id (GID) debe ser solo dígitos, de 1 a 20 caracteres' }, 400, origin)
+    const { data, error } = await supa.rpc('check_external_game_fetch', { p_game_id: gameId })
+    if (error) return json({ error: 'No se pudo comprobar el límite de obtención (¿migración 20261206 aplicada?)' }, 500, origin)
+    const row = (Array.isArray(data) ? data[0] : data) as FetchCheck | undefined
+    if (!row) return json({ error: 'Sin respuesta del control de obtenciones' }, 500, origin)
+    const headers = row.reason === 'espera' ? { 'Retry-After': String(row.retry_after_seconds ?? 90) } : {}
+    return json({
+      allowed: row.allowed,
+      reason: row.reason,
+      retry_after_seconds: row.retry_after_seconds ?? 0,
+      next_allowed_at: row.next_allowed_at,
+      last_fetched_at: row.last_fetched_at,
+    }, 200, origin, headers)
+  }
+
+  // ---- record_fetch: registra una obtención con éxito (reclama el día).
+  // Vuelve a comprobar el freno en el servidor antes de insertar: si el
+  // GID ya se obtuvo hoy, no inserta nada (el índice único parcial es el
+  // último candado; si dos procesos llegan a la vez, uno falla con 23505
+  // y se responde ya_obtenido_hoy). Los fallos NO se registran: no
+  // consumen el día, para poder reintentarlo a mano el mismo día.
+  if (action === 'record_fetch') {
+    const gameId = s(body.game_id ?? body.gameId ?? '', 20)
+    if (!GAME_ID_RE.test(gameId)) return json({ error: 'game_id (GID) debe ser solo dígitos, de 1 a 20 caracteres' }, 400, origin)
+    const status = body.status === 'fallido' ? 'fallido' : 'hecho'
+    if (status === 'fallido') {
+      return json({ ok: true, recorded: false, note: 'Los fallos no se registran: no consumen el día.' }, 200, origin)
+    }
+    const rows = typeof body.rows === 'number' && Number.isFinite(body.rows) && body.rows >= 0 ? Math.floor(body.rows) : 0
+    const externalGameId = typeof body.external_game_id === 'string' && body.external_game_id ? body.external_game_id : null
+    const { data: chk, error: chkErr } = await supa.rpc('check_external_game_fetch', { p_game_id: gameId })
+    if (chkErr) return json({ error: 'No se pudo comprobar el límite de obtención (¿migración 20261206 aplicada?)' }, 500, origin)
+    const chkRow = (Array.isArray(chk) ? chk[0] : chk) as FetchCheck | undefined
+    if (chkRow && !chkRow.allowed) {
+      if (chkRow.reason === 'espera') {
+        return json({ ok: false, error: 'espera', retry_after_seconds: chkRow.retry_after_seconds ?? 90, next_allowed_at: chkRow.next_allowed_at }, 200, origin, { 'Retry-After': String(chkRow.retry_after_seconds ?? 90) })
+      }
+      return json({ ok: false, error: 'ya_obtenido_hoy', next_allowed_at: chkRow.next_allowed_at }, 200, origin)
+    }
+    const { data, error } = await supa
+      .from('external_game_fetches')
+      .insert({ external_game_id: externalGameId, game_id: gameId, status, rows })
+      .select('id, fetched_at, fetch_date')
+      .single()
+    if (error) {
+      if ((error as { code?: string }).code === '23505') {
+        return json({ ok: false, error: 'ya_obtenido_hoy', note: 'Ese GID ya se obtuvo hoy (la BD lo impide).' }, 200, origin)
+      }
+      return json({ error: 'No se pudo registrar la obtención' }, 500, origin)
+    }
+    return json({ ok: true, recorded: true, ...(data as Record<string, unknown>) }, 200, origin)
   }
 
   // ---- save: upsert por (source, external_id) + GID aparte solo si venía
