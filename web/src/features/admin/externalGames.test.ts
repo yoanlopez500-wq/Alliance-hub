@@ -63,15 +63,27 @@ describe('panel de eventos externos: validación del JSON', () => {
     expect(r.gameIdTouched).toBe(true);
   });
 
-  it('rechaza varios GIDs en maps y pide una fila por mapa', () => {
+  it('convierte varios GIDs en maps en salas del evento', () => {
     const r = validateExternalGame({
       source: 'batallon',
       external_id: 'campeonato-de-elite',
       title: 'Campeonato de Élite',
-      maps: [{ gid: '10894382' }, { gid: '10894383' }],
+      maps: [{ gid: '10894382', map: 1 }, { gid: '10894383', map: 2 }],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.event?.rooms).toHaveLength(2);
+    expect(r.event?.rooms?.[0]).toMatchObject({ game_id: '10894382', label: 'Mapa 1', sort_order: 1 });
+  });
+
+  it('rechaza GIDs duplicados en maps', () => {
+    const r = validateExternalGame({
+      source: 'batallon',
+      external_id: 'campeonato-de-elite',
+      title: 'Campeonato de Élite',
+      maps: [{ gid: '10894382' }, { gid: '10894382' }],
     });
     expect(r.ok).toBe(false);
-    expect(r.errors.join(' ')).toMatch(/una fila por mapa/i);
+    expect(r.errors.join(' ')).toMatch(/duplicados/i);
   });
 
   it('toma el único GID de maps cuando solo hay un mapa', () => {
@@ -82,7 +94,26 @@ describe('panel de eventos externos: validación del JSON', () => {
       maps: [{ gid: '10999999', password: 'BATALLON' }],
     });
     expect(r.ok).toBe(true);
-    expect(r.event?.game_id).toBe('10999999');
+    expect(r.event?.rooms).toHaveLength(1);
+    expect(r.event?.rooms?.[0].game_id).toBe('10999999');
+  });
+
+  it('valida rooms: GID, status y max_players', () => {
+    const r = validateExternalGame({
+      source: 'batallon',
+      external_id: 'torneo-x',
+      title: 'Torneo X',
+      rooms: [
+        { game_id: '10894382', label: 'Mapa 1', status: 'open', max_players: 100, registered_players: 64 },
+        { game_id: 'ABC', status: 'open' },
+        { game_id: '10894383', status: 'loquesea' },
+        { game_id: '10894384', max_players: -5 },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.errors.join(' ')).toMatch(/rooms\[1\].game_id/);
+    expect(r.errors.join(' ')).toMatch(/rooms\[2\].status/);
+    expect(r.errors.join(' ')).toMatch(/rooms\[3\].max_players/);
   });
 
   it('rechaza JSON con sintaxis rota con mensaje claro', () => {

@@ -21,7 +21,7 @@ import { getOrCreateShortLink, revokeShortLink, shortLinkUrl } from '../../lib/s
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean };
+type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; event_id: string | null };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -66,6 +66,7 @@ function MatchDetail() {
 
   const [match, setMatch] = useState<Match | null>(null);
   const [alliances, setAlliances] = useState<Alliance[]>([]);
+  const [events, setEvents] = useState<{ id: string; name: string }[]>([]);
   const [regs, setRegs] = useState<Reg[] | null>(null);
   const [results, setResults] = useState<Result[] | null>(null);
   const [regIds, setRegIds] = useState<Set<number>>(new Set());
@@ -206,6 +207,8 @@ function MatchDetail() {
 
   useEffect(() => {
     loadAlliances().then(setAlliances);
+    publicDb.from('match_events').select('id, name').order('created_at', { ascending: false }).limit(100)
+      .then(({ data }) => setEvents((data as { id: string; name: string }[] | null) ?? []));
     if (action !== 'new') {
       loadMatch();
       loadRegistrations();
@@ -333,6 +336,7 @@ function MatchDetail() {
       alliance_id: String(fd.get('alliance_id') || '') || null,
       match_type: String(fd.get('match_type') || 'internal'),
       max_players: parseInt(String(fd.get('max_players') || '')) || null,
+      event_id: String(fd.get('event_id') || '') || null,
       description: String(fd.get('description') || '').trim() || null,
       use_global_rules: fd.get('use_global_rules') === 'on',
       use_teams: fd.get('use_teams') === 'on',
@@ -367,6 +371,7 @@ function MatchDetail() {
     const { error } = await publicDb.from('matches').update({
       name: editMatch.name, game_id: editMatch.game_id, password: editMatch.password,
       match_type: editMatch.match_type, max_players: editMatch.max_players,
+      event_id: editMatch.event_id || null,
       description: editMatch.description, alliance_id: editMatch.alliance_id,
       is_official: editMatch.is_official,
       use_global_rules: editMatch.use_global_rules,
@@ -618,6 +623,11 @@ function MatchDetail() {
           <label style={{ fontSize: 12, color: colors.muted }}>Tipo</label>
           <Select name="match_type" defaultValue="internal" style={styles.input}>
             {matchTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </Select>
+          <label style={{ fontSize: 12, color: colors.muted }}>Evento (varias salas)</label>
+          <Select name="event_id" defaultValue="" style={styles.input}>
+            <option value="">-- Partida suelta --</option>
+            {events.map((ev) => <option key={ev.id} value={ev.id}>{ev.name}</option>)}
           </Select>
           <label style={{ fontSize: 12, color: colors.muted }}>Max jugadores</label>
           <Input name="max_players" type="number" style={styles.input} />
@@ -909,6 +919,11 @@ function MatchDetail() {
               </label>
             </>
           ) : null}
+          <label style={{ fontSize: 12, color: colors.muted }}>Evento (varias salas)</label>
+          <Select value={editMatch.event_id || ''} onChange={(e) => setEditMatch({ ...editMatch, event_id: e.target.value || null })} style={styles.input}>
+            <option value="">-- Partida suelta --</option>
+            {events.map((ev) => <option key={ev.id} value={ev.id}>{ev.name}</option>)}
+          </Select>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
             <input type="checkbox" checked={!!editMatch.use_teams}
               onChange={(e) => setEditMatch({ ...editMatch, use_teams: e.target.checked })} />

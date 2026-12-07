@@ -30,6 +30,16 @@ export interface ExternalGamePayload {
   [key: string]: unknown;
 }
 
+/** Una sala (partida) de un evento externo: GID privado + datos públicos de la sala. */
+export interface ExternalRoom {
+  game_id: string;
+  label: string;
+  status: 'upcoming' | 'open' | 'in_progress' | 'finished' | string;
+  max_players: number | null;
+  registered_players: number;
+  sort_order: number;
+}
+
 export interface ExternalGameForm {
   source: string;
   external_id: string;
@@ -43,8 +53,12 @@ export interface ExternalGameForm {
   end_date: string | null;
   published: boolean;
   payload: ExternalGamePayload;
-  /** GID de Supremacy (1-20 dígitos). null = sin GID. */
+  /** GID de Supremacy (1-20 dígitos). null = sin GID. LEGADO: solo el primer
+   *  GID cuando el evento trae salas; la fuente de verdad de las salas es `rooms`. */
   game_id: string | null;
+  /** Salas del evento. null = no tocar las salas guardadas; array (aunque sea
+   *  vacío) = reemplazar el conjunto de salas. */
+  rooms?: ExternalRoom[] | null;
 }
 
 /** Lo que devuelve la validación: el evento normalizado o la lista de errores. */
@@ -73,6 +87,7 @@ export const EMPTY_FORM: ExternalGameForm = {
   published: false,
   payload: {},
   game_id: null,
+  rooms: null,
 };
 
 /** Ejemplo real y validado: Rey de los Pro, anuncio del 6 dic 2026 10:34. */
@@ -259,40 +274,111 @@ export function validateExternalGame(input: unknown): ValidationResult {
     }
   }
 
-  // GID: un solo game_id por evento. `maps` con varios GIDs no cabe: una fila por mapa.
+  // Salas (game_id privado por sala). Tres vías de entrada, todas convergen en
+  // `rooms`: array = reemplazar el conjunto de salas guardado, null = no tocar.
+  //  1) rooms: [{game_id, label?, status?, max_players?, registered_players?, sort_order?}]
+  //  2) maps: [{gid|game_id, map?, label?...}] (legado del JSON del Batallón)
+  //  3) game_id suelto (legado): 1 sala o, si vino vacío, borrar todas.
+  const ROOM_STATUSES = ['upcoming', 'open', 'in_progress', 'finished'];
+  const GAME_IDS_MAX = 50;
+  let rooms: ExternalRoom[] | null = null;
   let gameId: string | null = null;
   let gameIdTouched = false;
+
+  const validateRoom = (r: unknown, idx: number): ExternalRoom | null => {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+      errors.push(`rooms[${idx}] debe ser un objeto con al menos game_id`);
+      return null;
+    }
+    const ro = r as Record<string, unknown>;
+    const gid = s(ro.game_id ?? ro.gameId ?? ro.gid, 20);
+    if (!GAME_ID_RE.test(gid)) {
+      errors.push(`rooms[${idx}].game_id debe ser solo dígitos, de 1 a 20 caracteres`);
+      return null;
+    }
+    const status = s(ro.status, 20) || 'upcoming';
+    if (!ROOM_STATUSES.includes(status)) {
+      errors.push(`rooms[${idx}].status debe ser uno de: ${ROOM_STATUSES.join(', ')}`);
+    }
+    let maxPlayers: number | null = null;
+    if (ro.max_players !== undefined && ro.max_players !== null) {
+      const n = ro.max_players;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) errors.push(`rooms[${idx}].max_players debe ser un entero > 0`);
+      else maxPlayers = n;
+    }
+    let registered = 0;
+    if (ro.registered_players !== undefined && ro.registered_players !== null) {
+      const n = ro.registered_players;
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) errors.push(`rooms[${idx}].registered_players debe ser un entero >= 0`);
+      else registered = n;
+    }
+    const sortOrder = typeof ro.sort_order === 'number' && Number.isInteger(ro.sort_order) ? ro.sort_order : idx;
+    return { game_id: gid, label: s(ro.label, 80), status, max_players: maxPlayers, registered_players: registered, sort_order: sortOrder };
+  };
+
+  if (Array.isArray(raw.rooms)) {
+    if (raw.rooms.length > GAME_IDS_MAX) {
+      errors.push(`rooms trae ${raw.rooms.length} salas y el máximo son ${GAME_IDS_MAX}`);
+    } else {
+      rooms = (raw.rooms as unknown[]).map(validateRoom).filter((r): r is ExternalRoom => r !== null);
+      const seen = new Set<string>();
+      for (const r of rooms) {
+        if (seen.has(r.game_id)) errors.push(`GID duplicado en rooms: ${r.game_id}`);
+        seen.add(r.game_id);
+      }
+    }
+  } else if (Array.isArray(raw.maps)) {
+    // Legado: los GIDs de los mapas se convierten en salas (ya no hace falta
+    // una fila por mapa: un solo evento puede tener varias salas).
+    const converted: ExternalRoom[] = [];
+    (raw.maps as unknown[]).forEach((m, idx) => {
+      if (!m || typeof m !== 'object') return;
+      const mo = m as Record<string, unknown>;
+      const gid = s(mo.gid ?? mo.game_id ?? mo.gameId, 20);
+      if (!gid) return;
+      const mapNum = typeof mo.map === 'number' ? mo.map : null;
+      converted.push({
+        game_id: gid,
+        label: s(mo.label, 80) || (mapNum ? `Mapa ${mapNum}` : ''),
+        status: 'upcoming',
+        max_players: typeof mo.max_players === 'number' ? mo.max_players : null,
+        registered_players: 0,
+        sort_order: mapNum ?? idx,
+      });
+    });
+    const gids = converted.map((r) => r.game_id);
+    const invalid = gids.filter((g) => !GAME_ID_RE.test(g));
+    if (invalid.length > 0) errors.push(`GID de mapa inválido (solo dígitos, 1-20): ${invalid.join(', ')}`);
+    else if (gids.length > GAME_IDS_MAX) errors.push(`maps trae ${gids.length} GIDs y el máximo son ${GAME_IDS_MAX}`);
+    else if (new Set(gids).size !== gids.length) errors.push('maps trae GIDs duplicados');
+    else rooms = converted;
+    if ((raw.maps as unknown[]).some((m) => m && typeof m === 'object' && ((m as Record<string, unknown>).password ?? (m as Record<string, unknown>).clave))) {
+      warnings.push('La clave del mapa (BATALLON) no se guarda: es pública en los anuncios del Batallón y no hace falta en AllianceHub');
+    }
+  } else if (Array.isArray(raw.game_ids) && raw.game_ids.length > 0) {
+    // Legado: lista plana de GIDs → salas numeradas en orden.
+    const gids = (raw.game_ids as unknown[]).map((g) => s(g, 20)).filter(Boolean);
+    const invalid = gids.filter((g) => !GAME_ID_RE.test(g));
+    if (invalid.length > 0) errors.push(`game_ids inválido (solo dígitos, 1-20): ${invalid.join(', ')}`);
+    else if (gids.length > GAME_IDS_MAX) errors.push(`game_ids trae ${gids.length} GIDs y el máximo son ${GAME_IDS_MAX}`);
+    else if (new Set(gids).size !== gids.length) errors.push('game_ids trae GIDs duplicados');
+    else rooms = gids.map((gid, idx) => ({ game_id: gid, label: `Sala ${idx + 1}`, status: 'upcoming', max_players: null, registered_players: 0, sort_order: idx }));
+  }
   if (Object.prototype.hasOwnProperty.call(raw, 'game_id') || Object.prototype.hasOwnProperty.call(raw, 'gameId')) {
     gameIdTouched = true;
     const g = raw.game_id ?? raw.gameId;
     if (g === null || g === '' || g === undefined) {
       gameId = null;
-      warnings.push('game_id vacío: al guardar se BORRARÁ el GID que tuviera el evento');
+      if (rooms === null) {
+        rooms = [];
+        warnings.push('game_id vacío: al guardar se BORRARÁN las salas que tuviera el evento');
+      }
     } else if (typeof g === 'string' && GAME_ID_RE.test(g.trim())) {
       gameId = g.trim();
+      if (rooms === null) rooms = [{ game_id: gameId, label: '', status: 'upcoming', max_players: null, registered_players: 0, sort_order: 0 }];
     } else {
       errors.push('game_id (GID) debe ser solo dígitos, de 1 a 20 caracteres');
     }
-  }
-  if (Array.isArray(raw.maps)) {
-    const gids = (raw.maps as unknown[])
-      .map((m) => (m && typeof m === 'object' ? (m as Record<string, unknown>).gid ?? (m as Record<string, unknown>).game_id : null))
-      .filter((g): g is string => typeof g === 'string' && g.trim() !== '');
-    if (gids.length > 1) {
-      errors.push(
-        `El evento trae ${gids.length} GIDs (uno por mapa) y en la base solo cabe UNO por fila. ` +
-        'Crea una fila por mapa con external_id distinto, p. ej. "campeonato-de-elite-mapa-1", "campeonato-de-elite-mapa-2".',
-      );
-    } else if (gids.length === 1 && !gameIdTouched) {
-      if (GAME_ID_RE.test(gids[0].trim())) { gameId = gids[0].trim(); gameIdTouched = true; }
-      else errors.push('El GID del mapa debe ser solo dígitos, de 1 a 20 caracteres');
-    }
-    if ((raw.maps as unknown[]).some((m) => m && typeof m === 'object' && ((m as Record<string, unknown>).password ?? (m as Record<string, unknown>).clave))) {
-      warnings.push('La clave del mapa (BATALLON) no se guarda: es pública en los anuncios del Batallón y no hace falta en AllianceHub');
-    }
-  }
-  if (Array.isArray(raw.game_ids) && raw.game_ids.length > 0) {
-    errors.push('game_ids (varios GIDs) no cabe en una fila: crea una fila por mapa con external_id distinto');
   }
 
   if (errors.length > 0) return { ok: false, errors, warnings, event: null, gameIdTouched };
@@ -306,7 +392,7 @@ export function validateExternalGame(input: unknown): ValidationResult {
       rules: rulesRes.rules, image_url: imageUrl, contact_url: contactUrl,
       start_date: startDate === 'INVALID' ? null : startDate,
       end_date: endDate === 'INVALID' ? null : endDate,
-      published, payload, game_id: gameId,
+      published, payload, game_id: gameId, rooms,
     },
   };
 }
@@ -332,6 +418,7 @@ export function formToInput(form: ExternalGameForm): Record<string, unknown> {
 export function eventToForm(
   row: { source: string; external_id: string; title: string; subtitle: string; description: string; rules: string[]; image_url: string; contact_url: string; start_date: string | null; end_date: string | null; published: boolean; payload: ExternalGamePayload },
   gameId: string | null,
+  rooms: ExternalRoom[] | null = null,
 ): ExternalGameForm {
   return {
     source: row.source, external_id: row.external_id, title: row.title,
@@ -340,5 +427,6 @@ export function eventToForm(
     image_url: row.image_url ?? '', contact_url: row.contact_url ?? '',
     start_date: row.start_date, end_date: row.end_date,
     published: row.published, payload: row.payload ?? {}, game_id: gameId,
+    rooms,
   };
 }

@@ -15,7 +15,7 @@ import { VerificationBadge } from '../../components/Badge';
 type Match = {
   id: string; name: string; status: string; match_type: string | null;
   category: string | null; alliance_id: string | null; max_players: number | null;
-  created_at: string; _fromAlliance?: boolean;
+  created_at: string; event_id?: string | null; _fromAlliance?: boolean;
 };
 type MatchRequest = {
   id: string; name: string; description: string | null; match_type: string | null;
@@ -25,6 +25,21 @@ type Alliance = { id: string; name: string; tag: string; verification_status: st
 type ExternalGame = {
   id: string; title: string; subtitle: string; description: string;
   contact_url: string; start_date: string | null; end_date: string | null;
+};
+type ExternalRoom = {
+  external_game_id: string; label: string; status: string;
+  max_players: number | null; registered_players: number; sort_order: number;
+};
+type MatchEvent = {
+  id: string; name: string; description: string; image_url: string;
+  start_date: string | null; end_date: string | null; status: string;
+  room_count: number; max_players: number | null; registered_players: number;
+};
+const ROOM_STATUS_META: Record<string, { label: string; bg: string; color: string }> = {
+  upcoming: { label: 'Próxima', bg: 'rgba(79,195,247,0.15)', color: colors.info },
+  open: { label: 'Inscripciones', bg: 'rgba(129,199,132,0.15)', color: colors.success },
+  in_progress: { label: 'En curso', bg: 'rgba(255,193,7,0.15)', color: '#ffd54f' },
+  finished: { label: 'Finalizada', bg: 'rgba(158,158,158,0.15)', color: colors.muted },
 };
 // Web del torneo aliado (boton por defecto cuando el evento no trae contact_url).
 const BATALLON_URL = 'https://batallonsupremacy.web.app';
@@ -53,19 +68,23 @@ export default function DashboardPage() {
   const { session } = usePlayerSession();
   const anyPlayerId = useAnyPlayerId();
 
-  const { data, loading, error, reload } = useApi<{ matches: Match[]; alliances: Alliance[]; requests: MatchRequest[]; externals: ExternalGame[] }>(async () => {
-    const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }] = await Promise.all([
-      publicDb.from('public_matches_view').select('id, name, status, match_type, category, alliance_id, max_players, created_at').order('created_at', { ascending: false }).limit(50),
+  const { data, loading, error, reload } = useApi<{ matches: Match[]; alliances: Alliance[]; requests: MatchRequest[]; externals: ExternalGame[]; externalRooms: ExternalRoom[]; events: MatchEvent[]; confirmedByMatch: Map<string, number> }>(async () => {
+    const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }, { data: xrooms, error: e5 }, { data: evs, error: e6 }] = await Promise.all([
+      publicDb.from('public_matches_view').select('id, name, status, match_type, category, alliance_id, max_players, created_at, event_id').order('created_at', { ascending: false }).limit(50),
       publicDb.from('alliances').select('id, name, tag, verification_status'),
       publicDb.from('public_match_requests_view').select('id, name, description, match_type, max_players, status, created_at').order('created_at', { ascending: false }).limit(20),
       // Torneo aliado Batallon Supremay: republicado via partner-game-sync.
       publicDb.from('external_games').select('id, title, subtitle, description, contact_url, start_date, end_date')
         .eq('source', 'batallon').eq('published', true).order('start_date', { ascending: false }).limit(20),
+      publicDb.from('external_event_matches_view').select('*'),
+      publicDb.from('public_match_events_view').select('*').order('created_at', { ascending: false }).limit(20),
     ]);
     if (e1) throw new Error(e1.message);
     if (e2) throw new Error(e2.message);
     if (e3) throw new Error(e3.message);
     if (e4) throw new Error(e4.message);
+    if (e5) throw new Error(e5.message);
+    if (e6) throw new Error(e6.message);
     const matches = [...((pub as Match[] | null) ?? [])];
 
     // Partidas de la alianza del jugador (append, sin duplicar)
@@ -75,7 +94,7 @@ export default function DashboardPage() {
         const { data: player } = await publicDb.from('players').select('id, current_alliance_id').eq('id', pid).maybeSingle();
         if (player?.current_alliance_id) {
           const { data: am } = await publicDb.from('matches')
-            .select('id, name, status, match_type, category, alliance_id, max_players, created_at')
+            .select('id, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
             .eq('alliance_id', player.current_alliance_id)
             .order('created_at', { ascending: false }).limit(50);
           const seen = new Set(matches.map((m) => m.id));
@@ -85,13 +104,46 @@ export default function DashboardPage() {
         }
       } catch { /* fallo silencioso: solo publicas, como el v1 */ }
     }
-    return { matches, alliances: (als as Alliance[]) ?? [], requests: (req as MatchRequest[]) ?? [], externals: (ext as ExternalGame[]) ?? [] };
+    // Inscritos confirmados por sala (para filas de eventos nativos).
+    let confirmedByMatch = new Map<string, number>();
+    try {
+      const { data: regs } = await publicDb.from('match_registrations').select('match_id').eq('status', 'confirmed').limit(1000);
+      for (const r of (regs as { match_id: string }[] | null) ?? []) {
+        confirmedByMatch.set(r.match_id, (confirmedByMatch.get(r.match_id) ?? 0) + 1);
+      }
+    } catch { /* sin conteos, no crítico */ }
+    return {
+      matches, alliances: (als as Alliance[]) ?? [], requests: (req as MatchRequest[]) ?? [],
+      externals: (ext as ExternalGame[]) ?? [], externalRooms: (xrooms as ExternalRoom[] | null) ?? [],
+      events: (evs as MatchEvent[] | null) ?? [], confirmedByMatch,
+    };
   }, [session?.playerId]);
 
   const alliances = new Map((data?.alliances ?? []).map((a) => [a.id, a]));
-  const filtered = (data?.matches ?? []).filter((m) => filter === 'all' || (m.category ?? 'alliance_hub') === filter);
+  // Salas (partidas) agrupadas por evento nativo; las partidas sueltas van en la grilla normal.
+  const eventRooms = new Map<string, Match[]>();
+  const looseMatches: Match[] = [];
+  for (const m of data?.matches ?? []) {
+    if (m.event_id) {
+      const list = eventRooms.get(m.event_id) ?? [];
+      list.push(m);
+      eventRooms.set(m.event_id, list);
+    } else {
+      looseMatches.push(m);
+    }
+  }
+  const filtered = looseMatches.filter((m) => filter === 'all' || (m.category ?? 'alliance_hub') === filter);
+  // Eventos nativos: en 'Todas' y en 'Alliance Hub'; en 'Batallon' no.
+  const eventsVisible = filter !== 'batallon' ? (data?.events ?? []) : [];
   // Las del torneo aliado aparecen en 'Todas' y en 'Batallon'; en 'Alliance Hub' no.
   const externalVisible = filter !== 'alliance_hub' ? (data?.externals ?? []) : [];
+  const roomsByExternal = new Map<string, ExternalRoom[]>();
+  for (const r of data?.externalRooms ?? []) {
+    const list = roomsByExternal.get(r.external_game_id) ?? [];
+    list.push(r);
+    roomsByExternal.set(r.external_game_id, list);
+  }
+  for (const list of roomsByExternal.values()) list.sort((a, b) => a.sort_order - b.sort_order);
 
   return (
     <div>
@@ -122,7 +174,7 @@ export default function DashboardPage() {
       </Reveal>
       {error && <p style={{ color: colors.danger }}>{error} <button onClick={reload} style={{ ...styles.btnGhost, marginLeft: 8 }}>Reintentar</button></p>}
       {loading && <Loader />}
-      {!loading && filtered.length === 0 && externalVisible.length === 0 && <EmptyState message="No hay partidas registradas" />}
+      {!loading && filtered.length === 0 && externalVisible.length === 0 && eventsVisible.length === 0 && <EmptyState message="No hay partidas registradas" />}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
         {filtered.map((m, i) => {
           const al = m.alliance_id ? alliances.get(m.alliance_id) : null;
@@ -150,24 +202,86 @@ export default function DashboardPage() {
             </Reveal>
           );
         })}
-        {externalVisible.map((g, i) => (
-          <Reveal key={g.id} delay={Math.min(filtered.length + i, 8) * 40}>
-            <a href={g.contact_url || BATALLON_URL} target="_blank" rel="noopener noreferrer" className="ah-glow-hover" style={{
-              display: 'block', borderRadius: 12, padding: 16, textDecoration: 'none',
-              background: colors.cardAlt, border: `1px solid rgba(129,199,132,0.35)`,
-            }}>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-                <span style={badgeStyle('rgba(129,199,132,0.15)', colors.success)}>🤝 TORNEO ALIADO</span>
+        {eventsVisible.map((ev, i) => {
+          const rooms = (eventRooms.get(ev.id) ?? []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+          return (
+            <Reveal key={ev.id} delay={Math.min(filtered.length + i, 8) * 40}>
+              <div className="ah-glow-hover" style={{
+                display: 'block', borderRadius: 12, padding: 16,
+                background: colors.cardAlt, border: `1px solid rgba(255,193,7,0.35)`,
+              }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')}>🏆 EVENTO</span>
+                  <span style={badgeStyle('rgba(79,195,247,0.15)', colors.info)}>
+                    👥 {ev.registered_players}{ev.max_players ? `/${ev.max_players}` : ''} · {ev.room_count} {ev.room_count === 1 ? 'sala' : 'salas'}
+                  </span>
+                </div>
+                <h3 style={{ color: colors.text, margin: '0 0 4px' }}>{ev.name}</h3>
+                {ev.description ? <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 8px' }}>{ev.description.length > 140 ? ev.description.slice(0, 140) + '…' : ev.description}</p> : null}
+                {rooms.map((r) => {
+                  const st = STATUS_COLORS[r.status] ?? { bg: 'rgba(255,193,7,0.15)', color: '#ffd54f' };
+                  return (
+                    <Link key={r.id} to={`/partidas/${r.id}`} style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
+                      padding: '6px 10px', marginBottom: 6, borderRadius: 8, textDecoration: 'none',
+                      background: 'rgba(255,255,255,0.03)', border: `1px solid ${colors.border}`,
+                    }}>
+                      <span style={{ color: colors.text, fontSize: 13, fontWeight: 600 }}>{r.name}</span>
+                      <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <span style={{ color: colors.muted, fontSize: 11 }}>👥 {data?.confirmedByMatch.get(r.id) ?? 0}{r.max_players ? `/${r.max_players}` : ''}</span>
+                        <span style={badgeStyle(st.bg, st.color)}>{STATUS_LABELS[r.status] ?? r.status}</span>
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
-              {g.subtitle ? <p style={{ color: colors.accent, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, margin: '0 0 4px' }}>{g.subtitle}</p> : null}
-              <h3 style={{ color: colors.text, margin: '0 0 4px' }}>{g.title}</h3>
-              <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 4px' }}>
-                {[g.start_date, g.end_date].filter(Boolean).map((d) => formatDate(d)).filter(Boolean).join(' — ')}
-              </p>
-              {g.description ? <p style={{ color: colors.muted, fontSize: 12, margin: 0 }}>{g.description.length > 140 ? g.description.slice(0, 140) + '…' : g.description}</p> : null}
-            </a>
-          </Reveal>
-        ))}
+            </Reveal>
+          );
+        })}
+        {externalVisible.map((g, i) => {
+          const rooms = roomsByExternal.get(g.id) ?? [];
+          return (
+            <Reveal key={g.id} delay={Math.min(filtered.length + eventsVisible.length + i, 8) * 40}>
+              <div className="ah-glow-hover" style={{
+                display: 'block', borderRadius: 12, padding: 16,
+                background: colors.cardAlt, border: `1px solid rgba(129,199,132,0.35)`,
+              }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <span style={badgeStyle('rgba(129,199,132,0.15)', colors.success)}>🤝 TORNEO ALIADO</span>
+                  {rooms.length > 0 && (
+                    <span style={badgeStyle('rgba(79,195,247,0.15)', colors.info)}>🗝 {rooms.length} {rooms.length === 1 ? 'sala' : 'salas'}</span>
+                  )}
+                </div>
+                {g.subtitle ? <p style={{ color: colors.accent, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, margin: '0 0 4px' }}>{g.subtitle}</p> : null}
+                <h3 style={{ color: colors.text, margin: '0 0 4px' }}>{g.title}</h3>
+                <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 6px' }}>
+                  {[g.start_date, g.end_date].filter(Boolean).map((d) => formatDate(d)).filter(Boolean).join(' — ')}
+                </p>
+                {rooms.slice(0, 4).map((r, ri) => {
+                  const meta = ROOM_STATUS_META[r.status] ?? ROOM_STATUS_META.upcoming;
+                  return (
+                    <div key={ri} style={{
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
+                      padding: '6px 10px', marginBottom: 6, borderRadius: 8,
+                      background: 'rgba(255,255,255,0.03)', border: `1px solid ${colors.border}`,
+                    }}>
+                      <span style={{ color: colors.text, fontSize: 13, fontWeight: 600 }}>{r.label || `Sala ${ri + 1}`}</span>
+                      <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <span style={{ color: colors.muted, fontSize: 11 }}>👥 {r.registered_players}{r.max_players ? `/${r.max_players}` : ''}</span>
+                        <span style={badgeStyle(meta.bg, meta.color)}>{meta.label}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+                {rooms.length > 4 && <p style={{ color: colors.muted, fontSize: 11, margin: '2px 0 6px' }}>+{rooms.length - 4} salas más…</p>}
+                {g.description ? <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 8px' }}>{g.description.length > 140 ? g.description.slice(0, 140) + '…' : g.description}</p> : null}
+                <a href={g.contact_url || BATALLON_URL} target="_blank" rel="noopener noreferrer" style={{ ...styles.btnPrimary, display: 'inline-block', padding: '6px 12px', textDecoration: 'none', fontSize: 12 }}>
+                  Contactar / Inscribirse
+                </a>
+              </div>
+            </Reveal>
+          );
+        })}
       </div>
       {(data?.requests?.length ?? 0) > 0 && (
         <div style={{ marginTop: 32 }}>

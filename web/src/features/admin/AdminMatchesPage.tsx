@@ -20,6 +20,8 @@ function Matches() {
   const [matches, setMatches] = useState<any[] | null>(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [query, setQuery] = useState('');
+  const [events, setEvents] = useState<any[] | null>(null);
+  const [eventRooms, setEventRooms] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
     setMatches(null);
@@ -34,6 +36,38 @@ function Matches() {
   }, [isLeader, admin?.alliance_id, statusFilter]);
 
   useEffect(() => { load(); }, [load]);
+
+  const canManageEvents = !isLeader && !!admin && isStaffRole(admin.role);
+  const loadEvents = useCallback(async () => {
+    const [{ data: evs }, { data: ms }] = await Promise.all([
+      publicDb.from('match_events').select('*').order('created_at', { ascending: false }).limit(50),
+      publicDb.from('matches').select('event_id'),
+    ]);
+    setEvents((evs as any[]) ?? []);
+    const counts: Record<string, number> = {};
+    ((ms as any[]) ?? []).forEach((m) => {
+      if (m.event_id) counts[m.event_id] = (counts[m.event_id] ?? 0) + 1;
+    });
+    setEventRooms(counts);
+  }, []);
+  useEffect(() => { if (canManageEvents) loadEvents(); }, [canManageEvents, loadEvents]);
+
+  async function createEvent(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const name = String(fd.get('name') || '').trim();
+    if (!name) return;
+    const { error } = await publicDb.from('match_events').insert({
+      name,
+      description: String(fd.get('description') || '').trim() || '',
+      start_date: String(fd.get('start_date') || '') || null,
+      end_date: String(fd.get('end_date') || '') || null,
+      created_by: admin?.id,
+    });
+    if (error) { alert('Error: ' + error.message); return; }
+    (e.target as HTMLFormElement).reset();
+    loadEvents();
+  }
 
   const filtered = (matches ?? []).filter((m) => (m.name || '').toLowerCase().includes(query.toLowerCase()));
 
@@ -53,6 +87,37 @@ function Matches() {
       </div>
       {!isLeader && <AdminMatchRequests />}
       {!isLeader && admin && isStaffRole(admin.role) && <StaffDiscordCard adminId={admin.id} />}
+      {canManageEvents && (
+        <div style={{ ...styles.card, marginBottom: 16, border: '1px solid rgba(255,193,7,0.35)' }}>
+          <h2 style={{ margin: '0 0 4px', color: colors.text, fontSize: 17 }}>🏆 Eventos (varias salas)</h2>
+          <p style={{ margin: '0 0 12px', fontSize: 12, color: colors.muted }}>
+            Un evento agrupa varias partidas (salas). Crea el evento aquí y luego asigna cada partida a él desde su ficha (&quot;Evento&quot; en crear/editar partida).
+          </p>
+          <form onSubmit={createEvent} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+            <input name="name" required placeholder="Nombre del evento *" style={{ ...styles.input, flex: 1, minWidth: 180, marginBottom: 0 }} />
+            <input name="description" placeholder="Descripción (opcional)" style={{ ...styles.input, flex: 2, minWidth: 200, marginBottom: 0 }} />
+            <label style={{ fontSize: 12, color: colors.muted }}>Inicio <input name="start_date" type="datetime-local" style={{ ...styles.input, width: 'auto', marginBottom: 0 }} /></label>
+            <label style={{ fontSize: 12, color: colors.muted }}>Fin <input name="end_date" type="datetime-local" style={{ ...styles.input, width: 'auto', marginBottom: 0 }} /></label>
+            <button type="submit" style={{ ...styles.btnPrimary, padding: '8px 14px', fontSize: 13 }}>+ Crear evento</button>
+          </form>
+          {(events ?? []).length === 0 ? (
+            <p style={{ color: colors.muted, fontSize: 12, margin: 0 }}>Todavía no hay eventos. El primero aparecerá aquí y en el dashboard público.</p>
+          ) : (
+            (events ?? []).map((ev) => (
+              <div key={ev.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '8px 10px', marginBottom: 6, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
+                <div>
+                  <strong style={{ color: colors.text, fontSize: 13 }}>{ev.name}</strong>
+                  <span style={{ color: colors.muted, fontSize: 12, marginLeft: 8 }}>
+                    {eventRooms[ev.id] ?? 0} {(eventRooms[ev.id] ?? 0) === 1 ? 'sala' : 'salas'}
+                    {ev.start_date ? ` · ${formatDate(ev.start_date)}` : ''}
+                  </span>
+                </div>
+                <span style={{ display: 'flex', gap: 6 }}>{badge(ev.status)}</span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
       {!matches ? <Loader /> : filtered.length === 0 ? (
         <p style={{ color: colors.muted, textAlign: 'center', padding: '24px 0' }}>No hay partidas. Crea la primera.</p>
       ) : filtered.map((m) => {

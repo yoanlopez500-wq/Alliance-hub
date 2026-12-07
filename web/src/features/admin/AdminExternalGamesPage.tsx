@@ -12,6 +12,7 @@ import {
   validateExternalGame,
   type ExternalGameForm,
   type ExternalGamePayload,
+  type ExternalRoom,
 } from './externalGames';
 import {
   DEFAULT_QUEUE_INTERVAL_SECONDS,
@@ -33,8 +34,8 @@ import {
  *   - Manual: formulario con los mismos campos.
  * Guardado: edge function `admin-external-games` (service role), porque RLS
  * niega la escritura directa desde el navegador en external_games y en
- * external_game_data. Upsert por (source, external_id); el GID va aparte,
- * un solo GID por evento, y NUNCA se muestra en listados ni en público.
+ * external_game_data. Upsert por (source, external_id); los GIDs van aparte,
+ * en salas (varias por evento), y NUNCA se muestran en listados ni en público.
  *
  * Registros deportivos: la cola pide los datos de uno en uno por el proxy
  * (fetchKdRows → kd-excel-proxy). No dispara peticiones en paralelo. El
@@ -62,6 +63,7 @@ interface ListedEvent {
   published: boolean;
   payload: ExternalGamePayload;
   has_game_id: boolean;
+  room_count?: number;
 }
 
 type Tab = 'lista' | 'json' | 'manual' | 'registros';
@@ -103,7 +105,6 @@ function AdminExternalGames() {
   const [extraPayloadText, setExtraPayloadText] = useState('');
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [gameIdTouched, setGameIdTouched] = useState(false);
-  const [removeGameId, setRemoveGameId] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
   // ---- Cola de registros ----
@@ -147,6 +148,7 @@ function AdminExternalGames() {
     try {
       const body: Record<string, unknown> = { ...ev };
       if (!touched) delete body.game_id;
+      if (ev.rooms === null || ev.rooms === undefined) delete body.rooms;
       const res = await edgeCallAuthed('admin-external-games', { action: 'save', event: body });
       showSaved(ev, res.has_game_id as boolean | undefined);
     } catch (e) {
@@ -182,20 +184,18 @@ function AdminExternalGames() {
       setExtraPayloadText('');
       setEditingKey(null);
       setGameIdTouched(false);
-      setRemoveGameId(false);
       setTab('manual');
       return;
     }
     setBusy(true);
     try {
       const res = await edgeCallAuthed('admin-external-games', { action: 'get', source: ev.source, external_id: ev.external_id });
-      const f = eventToForm(res.event, (res.game_id as string | null) ?? null);
+      const f = eventToForm(res.event, (res.game_id as string | null) ?? null, (res.rooms as ExternalRoom[] | null) ?? null);
       setForm(f);
       setRulesText((f.rules ?? []).join('\n'));
       setExtraPayloadText('');
       setEditingKey(`${ev.source}/${ev.external_id}`);
       setGameIdTouched(false);
-      setRemoveGameId(false);
       setTab('manual');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar el evento');
@@ -219,11 +219,13 @@ function AdminExternalGames() {
         return;
       }
     }
+    const rooms = (form.rooms ?? []).map((r, i) => ({ ...r, sort_order: typeof r.sort_order === 'number' ? r.sort_order : i }));
     const candidate = formToInput({
       ...form,
       rules: rulesText.split(/\r?\n/).map((r) => r.trim()).filter(Boolean),
       payload: { ...form.payload, ...extra },
-      game_id: removeGameId ? null : form.game_id,
+      game_id: rooms[0]?.game_id ?? null,
+      rooms,
     });
     const r = validateExternalGame(candidate);
     if (!r.ok || !r.event) {
@@ -231,16 +233,17 @@ function AdminExternalGames() {
       return;
     }
     setError(null);
-    saveEvent(r.event, gameIdTouched || removeGameId);
+    saveEvent(r.event, gameIdTouched);
   };
 
   const togglePublished = async (ev: ListedEvent) => {
     setBusy(true);
     try {
       const res = await edgeCallAuthed('admin-external-games', { action: 'get', source: ev.source, external_id: ev.external_id });
-      const f = eventToForm(res.event, (res.game_id as string | null) ?? null);
+      const f = eventToForm(res.event, (res.game_id as string | null) ?? null, (res.rooms as ExternalRoom[] | null) ?? null);
       const body: Record<string, unknown> = { ...f, published: !ev.published };
       delete body.game_id; // no tocar el GID al publicar/despublicar
+      delete body.rooms; // ni las salas
       await edgeCallAuthed('admin-external-games', { action: 'save', event: body });
       setNotice(`${f.title}: ahora está ${!ev.published ? 'publicado' : 'sin publicar'}`);
       load();
@@ -281,11 +284,16 @@ function AdminExternalGames() {
       const items: { gameId: string; label: string; lastFetchedAt?: string | null }[] = [];
       for (const ev of withGid) {
         const res = await edgeCallAuthed('admin-external-games', { action: 'get', source: ev.source, external_id: ev.external_id });
-        if (typeof res.game_id === 'string' && res.game_id) {
+        const rooms = Array.isArray(res.rooms) ? (res.rooms as ExternalRoom[]) : [];
+        const gids = rooms.length > 0
+          ? rooms.map((r) => r.game_id).filter(Boolean)
+          : (typeof res.game_id === 'string' && res.game_id ? [res.game_id] : []);
+        for (const gid of gids) {
+          const room = rooms.find((r) => r.game_id === gid);
           items.push({
-            gameId: res.game_id,
-            label: `${ev.title} (${ev.external_id}) · GID ${res.game_id}`,
-            lastFetchedAt: fetchState[res.game_id]?.last_fetched_at ?? null,
+            gameId: gid,
+            label: `${ev.title} (${ev.external_id})${room?.label ? ` · ${room.label}` : ''} · GID ${gid}`,
+            lastFetchedAt: fetchState[gid]?.last_fetched_at ?? null,
           });
         }
       }
@@ -294,7 +302,7 @@ function AdminExternalGames() {
         return;
       }
       setQueue(buildQueue(items));
-      setNotice(`Cola armada con ${items.length} GID(s). Pulsa Iniciar: se pedirá de uno en uno.`);
+      setNotice(`Cola armada con ${items.length} GID(s) de ${withGid.length} evento(s). Pulsa Iniciar: se pedirá de uno en uno.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo armar la cola');
     } finally {
@@ -378,8 +386,8 @@ function AdminExternalGames() {
       <h1 style={{ fontSize: 28, margin: '0 0 4px' }}>🤝 Eventos externos</h1>
       <p style={{ color: colors.muted, margin: '0 0 16px', fontSize: 13, lineHeight: 1.6 }}>
         Torneos de plataformas aliadas (Batallón Supremacy) republicados en AllianceHub.
-        Se crean por JSON o a mano, con la misma validación. El GID es privado: se guarda
-        aparte, nunca se muestra en listados ni en público, y solo cabe uno por evento.
+        Se crean por JSON o a mano, con la misma validación. Los GIDs son privados: se guardan
+        aparte (unas salas por evento), nunca se muestran en listados ni en público.
       </p>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -409,7 +417,8 @@ function AdminExternalGames() {
                       <strong style={{ color: colors.text }}>{ev.title}</strong>{' '}
                       <span style={{ fontSize: 11, color: colors.muted }}>{ev.source}/{ev.external_id}</span>
                       <div style={{ fontSize: 12, color: colors.muted, marginTop: 4 }}>
-                        {ev.published ? '✅ Publicado' : '🚫 Sin publicar'} · GID: {ev.has_game_id ? 'sí' : 'no'} ·{' '}
+                        {ev.published ? '✅ Publicado' : '🚫 Sin publicar'} ·{' '}
+                        {typeof ev.room_count === 'number' ? `${ev.room_count} ${ev.room_count === 1 ? 'sala' : 'salas'}` : `GID: ${ev.has_game_id ? 'sí' : 'no'}`} ·{' '}
                         Inscritos: {ev.payload?.registered_players ?? '—'}/{ev.payload?.max_players ?? '—'}
                         {ev.start_date ? ` · 📅 ${new Date(ev.start_date).toLocaleDateString('es-ES')}` : ''}
                       </div>
@@ -439,7 +448,7 @@ function AdminExternalGames() {
             </div>
           )}
           <p style={{ color: colors.muted, fontSize: 12, margin: '12px 0 0' }}>
-            El GID nunca se muestra en este listado (solo sí/no). Para verlo o cambiarlo, edita el evento: viene en el detalle admin.
+            Los GIDs nunca se muestran en este listado (solo cuántas salas tiene cada evento). Para verlos o cambiarlos, edita el evento: vienen en el detalle admin.
           </p>
         </div>
       )}
@@ -567,21 +576,89 @@ function AdminExternalGames() {
           <Field label="Payload extra (JSON opcional)" hint="Otras claves del payload como objeto JSON. Sin listas de jugadores ni GIDs.">
             <textarea style={{ ...styles.input, fontFamily: 'monospace', fontSize: 12 }} rows={3} value={extraPayloadText} onChange={(e) => setExtraPayloadText(e.target.value)} placeholder='{"discord_announcements_url": "https://discord.gg/…"}' />
           </Field>
-          <Field label="GID (game_id, privado, opcional)" hint="Solo dígitos, 1-20. Es el ID de la partida en Supremacy para pedir los registros después. Nunca se muestra en público. Un solo GID por evento: si el evento tiene varios mapas, crea una fila por mapa.">
-            <input
-              style={styles.input}
-              value={form.game_id ?? ''}
-              onChange={(e) => { setFormField('game_id', e.target.value.trim() || null); setGameIdTouched(true); setRemoveGameId(false); }}
-              placeholder="10894382"
-              inputMode="numeric"
-            />
+          <Field label="Salas (GIDs privados, opcional)" hint="Un evento puede tener varias salas (uno por mapa): un GID por sala, solo dígitos 1-20. Los GIDs nunca se muestran en público; se usan para pedir los registros después. Guardar REEMPLAZA el conjunto de salas: deja la lista vacía para borrarlas todas.">
+            <div style={{ display: 'grid', gap: 8 }}>
+              {(form.rooms ?? []).map((room, idx) => (
+                <div key={idx} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: 8, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
+                  <input
+                    style={{ ...styles.input, width: 130, marginBottom: 0 }}
+                    value={room.game_id}
+                    inputMode="numeric"
+                    placeholder="GID (10894382)"
+                    onChange={(e) => {
+                      const next = [...(form.rooms ?? [])];
+                      next[idx] = { ...room, game_id: e.target.value.trim() };
+                      setFormField('rooms', next);
+                    }}
+                  />
+                  <input
+                    style={{ ...styles.input, flex: 1, minWidth: 110, marginBottom: 0 }}
+                    value={room.label}
+                    placeholder={`Sala ${idx + 1} (etiqueta)`}
+                    onChange={(e) => {
+                      const next = [...(form.rooms ?? [])];
+                      next[idx] = { ...room, label: e.target.value };
+                      setFormField('rooms', next);
+                    }}
+                  />
+                  <select
+                    style={{ ...styles.input, width: 'auto', marginBottom: 0 }}
+                    value={room.status || 'upcoming'}
+                    onChange={(e) => {
+                      const next = [...(form.rooms ?? [])];
+                      next[idx] = { ...room, status: e.target.value };
+                      setFormField('rooms', next);
+                    }}
+                  >
+                    <option value="upcoming">Próxima</option>
+                    <option value="open">Inscripciones</option>
+                    <option value="in_progress">En curso</option>
+                    <option value="finished">Finalizada</option>
+                  </select>
+                  <input
+                    style={{ ...styles.input, width: 80, marginBottom: 0 }}
+                    value={room.max_players ?? ''}
+                    type="number"
+                    min={1}
+                    placeholder="Máx"
+                    onChange={(e) => {
+                      const next = [...(form.rooms ?? [])];
+                      next[idx] = { ...room, max_players: parseInt(e.target.value) || null };
+                      setFormField('rooms', next);
+                    }}
+                  />
+                  <input
+                    style={{ ...styles.input, width: 80, marginBottom: 0 }}
+                    value={room.registered_players ?? 0}
+                    type="number"
+                    min={0}
+                    placeholder="Inscritos"
+                    onChange={(e) => {
+                      const next = [...(form.rooms ?? [])];
+                      next[idx] = { ...room, registered_players: parseInt(e.target.value) || 0 };
+                      setFormField('rooms', next);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    style={{ ...styles.btnGhost, color: colors.danger }}
+                    onClick={() => setFormField('rooms', (form.rooms ?? []).filter((_, i) => i !== idx))}
+                  >
+                    Quitar
+                  </button>
+                </div>
+              ))}
+              <div>
+                <button
+                  type="button"
+                  style={styles.btnGhost}
+                  onClick={() => setFormField('rooms', [...(form.rooms ?? []), { game_id: '', label: `Sala ${(form.rooms ?? []).length + 1}`, status: 'upcoming', max_players: null, registered_players: 0, sort_order: (form.rooms ?? []).length }])}
+                >
+                  + Añadir sala
+                </button>
+              </div>
+            </div>
           </Field>
-          {editingKey && form.game_id ? (
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16, fontSize: 13, color: colors.danger }}>
-              <input type="checkbox" checked={removeGameId} onChange={(e) => setRemoveGameId(e.target.checked)} />
-              Quitar el GID guardado al guardar
-            </label>
-          ) : null}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" style={styles.btnPrimary} disabled={busy} onClick={handleManualSave}>
               {busy ? 'Guardando…' : editingKey ? 'Guardar cambios' : 'Crear evento'}
