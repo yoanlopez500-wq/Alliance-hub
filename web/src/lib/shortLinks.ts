@@ -2,7 +2,7 @@
  *
  * Sin acortador externo y sin dominio nuevo: el código se guarda en la
  * tabla short_links de Supabase y la ruta /j/:code lo resuelve y redirige
- * al enlace largo de la partida. El enlace largo sigue funcionando.
+ * al enlace largo (de una partida o de una alianza). El enlace largo sigue funcionando.
  */
 
 import { publicDb } from './api';
@@ -37,10 +37,10 @@ async function currentUserId(): Promise<string | null> {
  * Devuelve el código corto de un enlace largo, reutilizando el que ya
  * exista para ese mismo destino (si no está revocado) o creando uno nuevo.
  * SIN CADUCIDAD (decisión de Yoan, 3 dic 2026): el enlace solo desaparece
- * cuando su partida desaparece (match_id con ON DELETE CASCADE).
+ * cuando su dueño desaparece (match_id o alliance_id con ON DELETE CASCADE).
  * Si dos personas crean a la vez y el código choca, se reintenta con otro.
  */
-export async function getOrCreateShortLink(targetUrl: string, matchId?: string): Promise<string> {
+export async function getOrCreateShortLink(targetUrl: string, matchId?: string, allianceId?: string): Promise<string> {
   const uid = await currentUserId();
   if (!uid) throw new Error('Inicia sesión para crear el enlace corto.');
 
@@ -55,15 +55,18 @@ export async function getOrCreateShortLink(targetUrl: string, matchId?: string):
     .maybeSingle();
   if (existing?.code) return existing.code as string;
 
-  // La partida de este enlace: /partidas/<uuid>. Sin caducidad: el enlace
-  // muere con su partida (match_id ON DELETE CASCADE en la base).
+  // El dueño de este enlace: una partida (/partidas/<uuid>) o una alianza
+  // (/alianzas/<uuid>). Sin caducidad: el enlace muere con su dueño
+  // (match_id / alliance_id ON DELETE CASCADE en la base).
   const parsedMatchId = matchId ?? targetUrl.match(/\/partidas\/([0-9a-f-]{36})/i)?.[1] ?? null;
+  const parsedAllianceId = allianceId ?? targetUrl.match(/\/alianzas\/([0-9a-f-]{36})/i)?.[1] ?? null;
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = generateShortCode();
     const { error } = await publicDb.from('short_links').insert({
       code,
       target_url: targetUrl,
       match_id: parsedMatchId,
+      alliance_id: parsedAllianceId,
       created_by: uid,
     });
     if (!error) return code;
@@ -73,7 +76,7 @@ export async function getOrCreateShortLink(targetUrl: string, matchId?: string):
   throw new Error('No se pudo crear el enlace corto, inténtalo de nuevo.');
 }
 
-/** Resuelve un código corto: devuelve el enlace largo o null si no vale (no existe, revocado, o su partida ya no existe). Sin caducidad. */
+/** Resuelve un código corto: devuelve el enlace largo o null si no vale (no existe, revocado, o su partida o alianza ya no existe). Sin caducidad. */
 export async function resolveShortLink(code: string): Promise<string | null> {
   const { data, error } = await publicDb.rpc('resolve_short_link', { p_code: code });
   if (error) throw error;

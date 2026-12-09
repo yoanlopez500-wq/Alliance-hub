@@ -78,8 +78,9 @@ export const EMPTY_IDENTIFICATION_FORM: IdentificationFormInput = {
   notes: '',
 };
 
-/** Convierte una fila de la lista en el formulario para editarla (el lider). */
-export function rosterRowToFormInput(row: RosterRow): IdentificationFormInput {
+/** Convierte una fila de la lista en el formulario para editarla (el lider).
+ *  Acepta filas de partida y de alianza: solo usa los campos del formulario. */
+export function rosterRowToFormInput(row: Pick<RosterRow, 'username' | 'player_id' | 'whatsapp_last4' | 'signups' | 'available_until' | 'notes'>): IdentificationFormInput {
   return {
     username: row.username,
     playerId: row.player_id,
@@ -151,13 +152,15 @@ export interface RosterRow {
   total_deaths: number | null;
 }
 
-/** true cuando el jugador tiene historial guardado en AllianceHub. */
-export function hasHistory(row: RosterRow): boolean {
+/** true cuando el jugador tiene historial guardado en AllianceHub.
+ *  Acepta filas de partida y de alianza. */
+export function hasHistory(row: Pick<RosterRow, 'games_played'>): boolean {
   return (row.games_played ?? 0) > 0;
 }
 
-/** KD a partir de bajas y muertes guardadas. null cuando no hay datos. */
-export function kdOf(row: RosterRow): number | null {
+/** KD a partir de bajas y muertes guardadas. null cuando no hay datos.
+ *  Acepta filas de partida y de alianza. */
+export function kdOf(row: Pick<RosterRow, 'games_played' | 'total_kills' | 'total_deaths'>): number | null {
   if (!hasHistory(row)) return null;
   const deaths = row.total_deaths ?? 0;
   if (deaths <= 0) return row.total_kills ?? 0;
