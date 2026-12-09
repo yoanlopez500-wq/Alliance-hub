@@ -35,7 +35,6 @@ import AllianceIdentificationRoster from './AllianceIdentificationRoster';
 interface AllianceInfo {
   id: string;
   name: string;
-  identification_form_enabled: boolean;
 }
 
 export default function AllianceIdentificationForm() {
@@ -56,7 +55,7 @@ export default function AllianceIdentificationForm() {
       if (!id) return;
       const { data } = await publicDb
         .from('alliances')
-        .select('id, name, identification_form_enabled')
+        .select('id, name')
         .eq('id', id)
         .maybeSingle();
       if (!cancelled) {
@@ -118,40 +117,34 @@ export default function AllianceIdentificationForm() {
       <h1 style={{ color: colors.text, margin: '0 0 4px' }}>Identifícate para esta alianza</h1>
       <p style={{ color: colors.muted, margin: '0 0 16px' }}>{alliance.name}</p>
 
-      {alliance.identification_form_enabled ? (
-        <form onSubmit={onSubmit} style={{ display: 'grid', gap: 10 }}>
-          <p style={{ color: colors.muted, fontSize: 13, margin: 0 }}>
-            Con esto el líder sabe quién eres, con qué ID juegas y para qué te apuntas.
-            No es obligatorio para jugar: es solo para armar los equipos.
-          </p>
-
-          <IdentificationFormFields form={form} onChange={setForm} />
-
-          {errors.length > 0 && (
-            <div style={{ color: colors.danger, fontSize: 13 }}>
-              {errors.map((err) => (
-                <p key={err} style={{ margin: '2px 0' }}>
-                  {err}
-                </p>
-              ))}
-            </div>
-          )}
-          {sent && (
-            <p style={{ color: colors.success, fontSize: 13, margin: 0 }}>
-              ✅ Listo, ya estás en la lista de esta alianza. Si cambia algo, vuelve a enviarlo
-              y se actualiza.
-            </p>
-          )}
-
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Enviando…' : 'Enviar identificación'}
-          </Button>
-        </form>
-      ) : (
-        <p style={{ color: colors.muted }}>
-          El formulario de identificación no está activo para esta alianza.
+      <form onSubmit={onSubmit} style={{ display: 'grid', gap: 10 }}>
+        <p style={{ color: colors.muted, fontSize: 13, margin: 0 }}>
+          Con esto el líder sabe quién eres, con qué ID juegas y para qué te apuntas.
+          No es obligatorio para jugar: es solo para armar los equipos.
         </p>
-      )}
+
+        <IdentificationFormFields form={form} onChange={setForm} />
+
+        {errors.length > 0 && (
+          <div style={{ color: colors.danger, fontSize: 13 }}>
+            {errors.map((err) => (
+              <p key={err} style={{ margin: '2px 0' }}>
+                {err}
+              </p>
+            ))}
+          </div>
+        )}
+        {sent && (
+          <p style={{ color: colors.success, fontSize: 13, margin: 0 }}>
+            ✅ Listo, ya estás en la lista de esta alianza. Si cambia algo, vuelve a enviarlo
+            y se actualiza.
+          </p>
+        )}
+
+        <Button type="submit" disabled={saving}>
+          {saving ? 'Enviando…' : 'Enviar identificación'}
+        </Button>
+      </form>
 
       <h2 style={{ color: colors.text, margin: '28px 0 8px', fontSize: 18 }}>Quiénes se han identificado</h2>
       <AllianceIdentificationRoster key={rosterKey} allianceId={alliance.id} />
