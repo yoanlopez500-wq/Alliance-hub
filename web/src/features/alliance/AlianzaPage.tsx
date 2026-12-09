@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { publicDb, edgeCallAuthed } from '../../lib/api';
+import { publicDb, edgeCallAuthed, fetchMe, type Me } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
-import { useAdmin } from '../../lib/admin';
+import { isStaffRole, useAdmin } from '../../lib/admin';
 import Loader from '../../components/Loader';
 import Badge, { VerificationBadge } from '../../components/Badge';
 import Button from '../../components/Button';
@@ -11,6 +11,7 @@ import { Select, TextArea } from '../../components/Field';
 import { uploadEvidenceFiles } from '../../lib/image';
 import { MatchTypeBadge } from '../../lib/matchTypes';
 import Section from '../../components/Section';
+import AllianceIdentificationPanel from './AllianceIdentificationPanel';
 import { PrestigeBadgeList } from '../../components/PrestigeBadge';
 import type { PrestigeDefinition } from '../../lib/prestige';
 import { colors, styles } from '../../theme';
@@ -52,6 +53,18 @@ export default function AlianzaPage() {
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimMsg, setClaimMsg] = useState('');
   const canClaim = !!admin && !!admin.alliance_id && admin.alliance_id !== id;
+
+  // Panel de identificaciones (solo quien gestiona esta alianza: lider,
+  // co-lideres y staff). Los ultimos 4 los protege la RPC en servidor, no
+  // solo esta condicion: sin permisos, llegan NULL.
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    fetchMe().then(setMe).catch(() => setMe(null));
+  }, []);
+  const canManageIds =
+    isStaffRole(admin?.role) ||
+    (admin?.role === 'alliance_leader' && admin?.alliance_id === id) ||
+    (me?.officerRole === 'co_leader' && me?.managedAllianceId === id);
 
   const { data, loading, error } = useApi(async () => {
     const [a, ann, rules, members, matches, flags, claims] = await Promise.all([
@@ -348,6 +361,10 @@ export default function AlianzaPage() {
           </div>
         </Section>
       </div>
+
+      {canManageIds && (
+        <AllianceIdentificationPanel allianceId={id} allianceName={alliance.name} />
+      )}
     </div>
   );
 }

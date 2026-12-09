@@ -7,6 +7,7 @@ import { colors } from '../../theme';
 import Button from '../../components/Button';
 import { Select } from '../../components/Field';
 import Loader from '../../components/Loader';
+import AllianceIdentificationPanel from './AllianceIdentificationPanel';
 
 /**
  * OfficerAlliancePage — "Gestion de mi alianza" para oficiales/co-lideres.
@@ -274,6 +275,10 @@ export default function OfficerAlliancePage() {
             );
           })}
         </div>
+      )}
+
+      {isColeader && allianceId && (
+        <AllianceIdentificationPanel allianceId={allianceId} allianceName={alliance?.name ?? ''} />
       )}
 
       {cmOpen && (

@@ -36,6 +36,7 @@ const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage')
 const RegisterPage = lazy(() => import('./features/register/RegisterPage'));
 const CreateMatchRequestPage = lazy(() => import('./features/match/CreateMatchRequestPage'));
 const MatchIdentificationForm = lazy(() => import('./features/match/MatchIdentificationForm'));
+const AllianceIdentificationForm = lazy(() => import('./features/alliance/AllianceIdentificationForm'));
 const CreatorsPage = lazy(() => import('./features/creators/CreatorsPage'));
 const AdminCreatorsPage = lazy(() => import('./features/admin/AdminCreatorsPage'));
 const RegisterLeaderPage = lazy(() => import('./features/register/RegisterLeaderPage'));
@@ -482,6 +483,7 @@ export default function App() {
           {/* ^ sin params que preservar; los de abajo usan RedirectKeepQuery */}
           <Route path="/alianzas" element={<AlianzasPage />} />
           <Route path="/alianzas/:id" element={<AlianzaPage />} />
+          <Route path="/alianzas/:id/identificacion" element={<AllianceIdentificationForm />} />
           <Route path="/alianza" element={<AlliancePanelPage />} />
           <Route path="/oficial/alianza" element={<OfficerAlliancePage />} />
           <Route path="/lider/solicitud" element={<ApplyLeaderPage />} />
