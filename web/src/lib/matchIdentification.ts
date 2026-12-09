@@ -78,6 +78,18 @@ export const EMPTY_IDENTIFICATION_FORM: IdentificationFormInput = {
   notes: '',
 };
 
+/** Convierte una fila de la lista en el formulario para editarla (el lider). */
+export function rosterRowToFormInput(row: RosterRow): IdentificationFormInput {
+  return {
+    username: row.username,
+    playerId: row.player_id,
+    whatsappLast4: row.whatsapp_last4 ?? '',
+    signups: [...(row.signups ?? [])],
+    availableUntil: row.available_until,
+    notes: row.notes ?? '',
+  };
+}
+
 /** Valida (y normaliza) lo que el jugador escribe. Misma reglas que la RPC. */
 export function validateIdentificationForm(input: IdentificationFormInput): IdentificationValidation {
   const errors: string[] = [];

@@ -3,24 +3,32 @@
 // Se usa en dos sitios:
 // - La pagina publica del formulario (showLast4=false): cualquier jugador ve
 //   username, para que se apunta y disponibilidad, NUNCA los ultimos 4.
-// - El panel de admin/lider (showLast4=true, canDelete=true): la lista
-//   completa, con ultimos 4, notas y rendimiento pasado, y borrar filas.
+// - El panel de admin/lider (showLast4=true, canDelete=true, canManage=true):
+//   la lista completa, con ultimos 4, notas y rendimiento pasado, borrar
+//   filas, y añadir y editar identificaciones a mano (mismo formulario y
+//   mismo guardado que el publico: la RPC actualiza por partida + jugador).
 // Los ultimos 4 los oculta la base de datos (RPC get_match_roster), no
 // solo la interfaz: sin permisos, el campo llega NULL.
 
 import { useCallback, useEffect, useState } from 'react';
 import {
+  EMPTY_IDENTIFICATION_FORM,
   availabilityLabel,
   deleteMatchIdentification,
   fetchMatchRoster,
   hasHistory,
   kdOf,
+  rosterRowToFormInput,
   signupLabel,
+  submitMatchIdentification,
+  validateIdentificationForm,
+  type IdentificationFormInput,
   type RosterRow,
 } from '../../lib/matchIdentification';
 import { colors } from '../../theme';
 import Button from '../../components/Button';
 import DataTable from '../../components/DataTable';
+import IdentificationFormFields from './IdentificationFormFields';
 
 interface Props {
   matchId: string;
@@ -28,12 +36,20 @@ interface Props {
   showLast4?: boolean;
   /** Solo staff y managers de la partida pueden borrar filas basura. */
   canDelete?: boolean;
+  /** Solo staff y managers de la partida pueden añadir a mano y editar. */
+  canManage?: boolean;
 }
 
-export default function MatchIdentificationRoster({ matchId, showLast4 = false, canDelete = false }: Props) {
+type Editing = { mode: 'add' } | { mode: 'edit'; row: RosterRow };
+
+export default function MatchIdentificationRoster({ matchId, showLast4 = false, canDelete = false, canManage = false }: Props) {
   const [rows, setRows] = useState<RosterRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [editForm, setEditForm] = useState<IdentificationFormInput>(EMPTY_IDENTIFICATION_FORM);
+  const [editErrors, setEditErrors] = useState<string[]>([]);
+  const [editSaving, setEditSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,6 +77,37 @@ export default function MatchIdentificationRoster({ matchId, showLast4 = false, 
     }
   }
 
+  function startAdd() {
+    setEditForm(EMPTY_IDENTIFICATION_FORM);
+    setEditErrors([]);
+    setEditing({ mode: 'add' });
+  }
+
+  function startEdit(row: RosterRow) {
+    setEditForm(rosterRowToFormInput(row));
+    setEditErrors([]);
+    setEditing({ mode: 'edit', row });
+  }
+
+  async function onSaveEdit() {
+    const checked = validateIdentificationForm(editForm);
+    if (!checked.ok || !checked.value) {
+      setEditErrors(checked.errors);
+      return;
+    }
+    setEditErrors([]);
+    setEditSaving(true);
+    try {
+      await submitMatchIdentification(matchId, checked.value);
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setEditErrors([e instanceof Error ? e.message : 'No se pudo guardar. Inténtalo de nuevo.']);
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   if (loading) return <p style={{ color: colors.muted, fontSize: 13 }}>Cargando identificaciones…</p>;
   if (error) {
     return (
@@ -69,9 +116,6 @@ export default function MatchIdentificationRoster({ matchId, showLast4 = false, 
         <Button variant="ghost" onClick={load}>Reintentar</Button>
       </div>
     );
-  }
-  if (!rows.length) {
-    return <p style={{ color: colors.muted, fontSize: 13 }}>Todavía nadie se ha identificado para esta partida.</p>;
   }
 
   const columns = [
@@ -129,15 +173,24 @@ export default function MatchIdentificationRoster({ matchId, showLast4 = false, 
           },
         ]
       : []),
-    ...(canDelete
+    ...(canDelete || canManage
       ? [
           {
             key: 'acciones',
             header: '',
             render: (r: RosterRow) => (
-              <Button variant="ghost" onClick={() => onDelete(r.id, r.username)}>
-                🗑 Borrar
-              </Button>
+              <span style={{ display: 'flex', gap: 6 }}>
+                {canManage && (
+                  <Button variant="ghost" onClick={() => startEdit(r)}>
+                    ✎ Editar
+                  </Button>
+                )}
+                {canDelete && (
+                  <Button variant="ghost" onClick={() => onDelete(r.id, r.username)}>
+                    🗑 Borrar
+                  </Button>
+                )}
+              </span>
             ),
           },
         ]
@@ -146,7 +199,47 @@ export default function MatchIdentificationRoster({ matchId, showLast4 = false, 
 
   return (
     <div>
-      <DataTable rows={rows} columns={columns} empty="Todavía nadie se ha identificado para esta partida." />
+      {canManage && (
+        <div style={{ marginBottom: 10 }}>
+          <Button onClick={startAdd}>+ Añadir manualmente</Button>
+        </div>
+      )}
+      {editing && (
+        <div style={{ border: `1px solid ${colors.border}`, borderRadius: 8, padding: 12, marginBottom: 12, display: 'grid', gap: 10 }}>
+          <h4 style={{ color: colors.text, margin: 0 }}>
+            {editing.mode === 'add'
+              ? 'Añadir identificación manualmente'
+              : `Editar identificación de ${editing.row.username}`}
+          </h4>
+          <IdentificationFormFields
+            form={editForm}
+            onChange={setEditForm}
+            lockPlayerId={editing.mode === 'edit'}
+          />
+          {editErrors.length > 0 && (
+            <div style={{ color: colors.danger, fontSize: 13 }}>
+              {editErrors.map((err) => (
+                <p key={err} style={{ margin: '2px 0' }}>
+                  {err}
+                </p>
+              ))}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button onClick={onSaveEdit} disabled={editSaving}>
+              {editSaving ? 'Guardando…' : 'Guardar'}
+            </Button>
+            <Button variant="ghost" onClick={() => setEditing(null)}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
+      {rows.length ? (
+        <DataTable rows={rows} columns={columns} empty="Todavía nadie se ha identificado para esta partida." />
+      ) : (
+        <p style={{ color: colors.muted, fontSize: 13 }}>Todavía nadie se ha identificado para esta partida.</p>
+      )}
       <div style={{ marginTop: 8 }}>
         <Button variant="ghost" onClick={load}>↻ Actualizar lista</Button>
       </div>

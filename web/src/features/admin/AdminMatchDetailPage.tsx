@@ -953,7 +953,7 @@ function MatchDetail() {
               ese jugador aún no tiene partidas registradas aquí. Llenar el formulario no es
               obligatorio para ser titular.
             </p>
-            <MatchIdentificationRoster matchId={match.id} showLast4 canDelete />
+            <MatchIdentificationRoster matchId={match.id} showLast4 canDelete canManage />
           </div>
         </Reveal>
       )}
