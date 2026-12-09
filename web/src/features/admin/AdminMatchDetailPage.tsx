@@ -16,12 +16,14 @@ import Loader from '../../components/Loader';
 import ImportWizard from './ImportWizard';
 import Reveal from '../../components/Reveal';
 import MatchQuestions from '../match/MatchQuestions';
+import MatchIdentificationRoster from '../match/MatchIdentificationRoster';
+import { identificationFormUrl } from '../../lib/matchIdentification';
 import { ResponsiblesManager } from '../match/MatchResponsibles';
 import { getOrCreateShortLink, revokeShortLink, shortLinkUrl } from '../../lib/shortLinks';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; event_id: string | null };
+type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; event_id: string | null; identification_form_enabled: boolean };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -95,6 +97,38 @@ function MatchDetail() {
       } catch {
         // Sin enlace corto no se rompe nada: queda el enlace largo.
         if (!cancelled) setShortUrl('');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [match]);
+
+  // Enlace corto del formulario de identificacion (alliancehub.app/j/XXXXXX).
+  // Solo existe cuando el formulario esta activo: es el enlace que se comparte
+  // en WhatsApp. Reutiliza el mismo sistema de enlaces cortos que la partida.
+  const [formShortUrl, setFormShortUrl] = useState('');
+  const [formShortCode, setFormShortCode] = useState('');
+  const [formShortBusy, setFormShortBusy] = useState(false);
+  useEffect(() => {
+    if (!match || !match.identification_form_enabled) {
+      setFormShortUrl('');
+      setFormShortCode('');
+      return;
+    }
+    let cancelled = false;
+    setFormShortUrl('');
+    setFormShortCode('');
+    (async () => {
+      try {
+        const code = await getOrCreateShortLink(identificationFormUrl(match.id), match.id);
+        if (!cancelled) {
+          setFormShortCode(code);
+          setFormShortUrl(shortLinkUrl(code));
+        }
+      } catch {
+        // Sin enlace corto no se rompe nada: queda el enlace largo del formulario.
+        if (!cancelled) setFormShortUrl('');
       }
     })();
     return () => {
@@ -340,6 +374,7 @@ function MatchDetail() {
       description: String(fd.get('description') || '').trim() || null,
       use_global_rules: fd.get('use_global_rules') === 'on',
       use_teams: fd.get('use_teams') === 'on',
+      identification_form_enabled: fd.get('identification_form_enabled') === 'on',
       rules_alliance_id: String(fd.get('rules_alliance_id') || '') || null,
       custom_rules_text: customNew.trim() || null,
       status: 'draft',
@@ -378,6 +413,7 @@ function MatchDetail() {
       rules_alliance_id: editMatch.rules_alliance_id,
       custom_rules_text: editMatch.custom_rules_text,
       use_teams: editMatch.use_teams,
+      identification_form_enabled: editMatch.identification_form_enabled,
     }).eq('id', matchId);
     if (error) say('Error: ' + error.message); else { say('Partida actualizada'); setEditMatch(null); loadMatch(); }
   }
@@ -678,6 +714,10 @@ function MatchDetail() {
             <input type="checkbox" name="use_teams" />
             🛡 Usar equipos en esta partida (los jugadores podrán elegir equipo)
           </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 12px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
+            <input type="checkbox" name="identification_form_enabled" />
+            🪪 Activar formulario de identificación (los jugadores se identifican solos: username, ID, últimos 4 de WhatsApp, para qué se apuntan y disponibilidad)
+          </label>
           <div style={{ display: 'flex', gap: 8 }}>
             <Button type="submit">Crear partida</Button>
             <Link to="/admin/partidas" style={{ ...styles.btnGhost, padding: '10px 18px', textDecoration: 'none' }}>Cancelar</Link>
@@ -788,6 +828,48 @@ function MatchDetail() {
         </div>
       </Reveal>
 
+      {match.identification_form_enabled && (
+        <Reveal>
+          <div style={{ ...styles.card, marginTop: 14 }}>
+            <h3 style={{ margin: '0 0 10px', color: colors.text }}>🪪 Enlace del formulario de identificación</h3>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Input readOnly value={formShortUrl || identificationFormUrl(match.id)} style={{ ...styles.input, flex: 1, marginBottom: 0 }} onFocus={(e) => e.target.select()} />
+              <Button
+                disabled={!formShortUrl}
+                onClick={() => { navigator.clipboard?.writeText(formShortUrl); say('Copiado'); }}
+              >Copiar</Button>
+            </div>
+            <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.muted }}>
+              {formShortUrl
+                ? 'Comparte este enlace en WhatsApp: cada jugador se identifica solo (username, ID, últimos 4, para qué se apunta y disponibilidad). Sin login, sin aprobación.'
+                : 'Generando el enlace corto… si no aparece, copia el enlace largo de abajo.'}
+            </p>
+            {formShortUrl && formShortCode && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+                <Button
+                  variant="ghost"
+                  disabled={formShortBusy}
+                  onClick={async () => {
+                    setFormShortBusy(true);
+                    try {
+                      await revokeShortLink(formShortCode);
+                      setFormShortUrl('');
+                      setFormShortCode('');
+                      say('Enlace corto del formulario revocado');
+                    } catch {
+                      say('No se pudo revocar el enlace corto');
+                    } finally {
+                      setFormShortBusy(false);
+                    }
+                  }}
+                >Revocar enlace corto</Button>
+                <span style={{ fontSize: 12, color: colors.muted, wordBreak: 'break-all' }}>Enlace largo: {identificationFormUrl(match.id)}</span>
+              </div>
+            )}
+          </div>
+        </Reveal>
+      )}
+
       {canManage && (
         <Reveal>
           <div style={{ ...styles.card, marginTop: 14 }}>
@@ -852,6 +934,29 @@ function MatchDetail() {
           )}
         </div>
       </Reveal>
+
+      {canManage && (
+        <Reveal>
+          <div style={{ marginTop: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ color: colors.text, margin: 0 }}>🪪 Identificaciones (formulario)</h3>
+            </div>
+            {!match.identification_form_enabled && (
+              <p style={{ fontSize: 13, color: colors.muted, margin: '0 0 10px' }}>
+                El formulario de identificación no está activo para esta partida. Actívalo con
+                «Editar partida» para compartir su enlace en WhatsApp.
+              </p>
+            )}
+            <p style={{ fontSize: 12, color: colors.muted, margin: '0 0 10px' }}>
+              Los últimos 4 de WhatsApp solo los ves tú (y el staff): los demás jugadores no los ven.
+              El rendimiento sale de partidas ya guardadas en AllianceHub; «Sin historial» es que
+              ese jugador aún no tiene partidas registradas aquí. Llenar el formulario no es
+              obligatorio para ser titular.
+            </p>
+            <MatchIdentificationRoster matchId={match.id} showLast4 canDelete />
+          </div>
+        </Reveal>
+      )}
 
       <Reveal>
         <div style={{ marginTop: 20 }}>
@@ -928,6 +1033,11 @@ function MatchDetail() {
             <input type="checkbox" checked={!!editMatch.use_teams}
               onChange={(e) => setEditMatch({ ...editMatch, use_teams: e.target.checked })} />
             🛡 Usar equipos en esta partida (los jugadores podrán elegir equipo)
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!editMatch.identification_form_enabled}
+              onChange={(e) => setEditMatch({ ...editMatch, identification_form_enabled: e.target.checked })} />
+            🪪 Activar formulario de identificación (los jugadores se identifican solos: username, ID, últimos 4 de WhatsApp, para qué se apuntan y disponibilidad)
           </label>
           <label style={{ fontSize: 12, color: colors.muted }}>Max jugadores</label>
           <Input type="number" value={editMatch.max_players || ''} onChange={(e) => setEditMatch({ ...editMatch, max_players: parseInt(e.target.value) || null })} style={styles.input} />

@@ -35,6 +35,7 @@ const NotFoundPage = lazy(() => import('./features/legal/NotFoundPage'));
 const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage'));
 const RegisterPage = lazy(() => import('./features/register/RegisterPage'));
 const CreateMatchRequestPage = lazy(() => import('./features/match/CreateMatchRequestPage'));
+const MatchIdentificationForm = lazy(() => import('./features/match/MatchIdentificationForm'));
 const CreatorsPage = lazy(() => import('./features/creators/CreatorsPage'));
 const AdminCreatorsPage = lazy(() => import('./features/admin/AdminCreatorsPage'));
 const RegisterLeaderPage = lazy(() => import('./features/register/RegisterLeaderPage'));
@@ -467,6 +468,7 @@ export default function App() {
           <Route path="/partidas" element={<DashboardPage />} />
           <Route path="/partidas/nueva" element={<CreateMatchRequestPage />} />
           <Route path="/partidas/:id" element={<GamePage />} />
+          <Route path="/partidas/:id/identificacion" element={<MatchIdentificationForm />} />
           <Route path="/j/:code" element={<ShortLinkPage />} />
           <Route path="/novedades" element={<NovedadesPage />} />
           <Route path="/info" element={<InfoPage />} />
