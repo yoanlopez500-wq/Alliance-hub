@@ -45,6 +45,7 @@ const RegisterOfficerPage = lazy(() => import('./features/register/RegisterOffic
 // Admin
 const MatchTypesPage = lazy(() => import('./features/admin/MatchTypesPage'));
 const AdminHomePage = lazy(() => import('./features/admin/AdminHomePage'));
+const AdminIdentificationsPage = lazy(() => import('./features/admin/AdminIdentificationsPage'));
 const AdminPlayersPage = lazy(() => import('./features/admin/AdminPlayersPage'));
 const AdminMatchDetailPage = lazy(() => import('./features/admin/AdminMatchDetailPage'));
 const AdminReviewCommitteePage = lazy(() => import('./features/admin/AdminReviewCommitteePage'));
@@ -534,6 +535,7 @@ export default function App() {
           <Route path="/admin/eventos-externos" element={<AdminExternalGamesPage />} />
           <Route path="/admin/chat" element={<AdminChatPage />} />
           <Route path="/admin/leader-dashboard" element={<LeaderDashboardPage />} />
+          <Route path="/admin/identificaciones" element={<AdminIdentificationsPage />} />
           {/* Alias en ingles: redirigen a las paginas unificadas. */}
           <Route path="/admin/games" element={<RedirectKeepQuery to="/admin/partidas" />} />
           <Route path="/admin/leagues" element={<AdminLeaguesPage />} />

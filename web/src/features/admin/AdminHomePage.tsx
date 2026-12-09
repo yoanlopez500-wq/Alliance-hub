@@ -14,6 +14,7 @@ const SECTIONS: Section[] = [
     icon: '🗂',
     links: [
       { to: '/admin/leader-dashboard', label: 'Panel de líder', desc: 'Miembros, solicitudes y partidas de tu alianza' },
+      { to: '/admin/identificaciones', label: 'Identificaciones', desc: 'Formulario y lista de actividad de tu alianza' },
       { to: '/admin/jugadores', label: 'Jugadores', desc: 'Gestión de jugadores y bans' },
       { to: '/admin/partidas', label: 'Partidas', desc: 'Lista, detalle, importación (CSV/API) y ganadores' },
       { to: '/admin/eventos-externos', label: 'Eventos externos', desc: 'Torneos aliados por JSON o manual, con GID privado y cola de registros' },
@@ -62,7 +63,7 @@ const SECTIONS: Section[] = [
 /** AdminHomePage — hub del panel admin: tarjetas agrupadas + buscador global.
  *  Filtrado por rol: un lider puro solo ve las herramientas de liderazgo
  *  (el resto le apareceria como enlaces rotos de permisos). */
-const LEADER_LINKS = new Set(['/admin/leader-dashboard', '/admin/miembros', '/admin/officers', '/admin/prestigios']);
+const LEADER_LINKS = new Set(['/admin/leader-dashboard', '/admin/identificaciones', '/admin/miembros', '/admin/officers', '/admin/prestigios']);
 
 export default function AdminHomePage() {
   const [query, setQuery] = useState('');
