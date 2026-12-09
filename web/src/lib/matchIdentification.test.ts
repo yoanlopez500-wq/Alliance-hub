@@ -11,6 +11,7 @@ vi.mock('./api', () => ({
 
 import {
   validateIdentificationForm,
+  rosterRowToFormInput,
   signupLabel,
   availabilityLabel,
   hasHistory,
@@ -100,6 +101,23 @@ function row(over: Partial<RosterRow>): RosterRow {
     games_played: null, total_kills: null, total_deaths: null, ...over,
   };
 }
+
+describe('rosterRowToFormInput', () => {
+  it('convierte una fila en formulario editable', () => {
+    const f = rosterRowToFormInput(row({
+      username: 'Nanix500', player_id: 56020966, whatsapp_last4: '1234',
+      signups: ['vs', 'oro'], available_until: 'esta_semana', notes: 'noche',
+    }));
+    expect(f).toEqual({
+      username: 'Nanix500', playerId: 56020966, whatsappLast4: '1234',
+      signups: ['vs', 'oro'], availableUntil: 'esta_semana', notes: 'noche',
+    });
+  });
+
+  it('sin ultimos 4 deja el campo vacio (la validacion lo pide al guardar)', () => {
+    expect(rosterRowToFormInput(row({})).whatsappLast4).toBe('');
+  });
+});
 
 describe('rendimiento pasado', () => {
   it('sin historial cuando no hay partidas guardadas', () => {

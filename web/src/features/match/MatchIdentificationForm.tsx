@@ -19,17 +19,15 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { publicDb } from '../../lib/api';
 import { getStoredPlayerName, usePlayerSession } from '../../lib/playerSession';
-import { colors, styles } from '../../theme';
+import { colors } from '../../theme';
 import Button from '../../components/Button';
-import { Input, Select, TextArea } from '../../components/Field';
 import {
   EMPTY_IDENTIFICATION_FORM,
-  IDENTIFICATION_AVAILABILITY,
-  IDENTIFICATION_SIGNUPS,
   submitMatchIdentification,
   validateIdentificationForm,
   type IdentificationFormInput,
 } from '../../lib/matchIdentification';
+import IdentificationFormFields from './IdentificationFormFields';
 import MatchIdentificationRoster from './MatchIdentificationRoster';
 
 interface MatchInfo {
@@ -81,15 +79,6 @@ export default function MatchIdentificationForm() {
     setPrefilled(true);
   }, [session, prefilled]);
 
-  function toggleSignup(value: string) {
-    setForm((f) => ({
-      ...f,
-      signups: f.signups.includes(value)
-        ? f.signups.filter((s) => s !== value)
-        : [...f.signups, value],
-    }));
-  }
-
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const checked = validateIdentificationForm(form);
@@ -134,81 +123,7 @@ export default function MatchIdentificationForm() {
             No es obligatorio para jugar: es solo para armar el equipo.
           </p>
 
-          <label style={{ fontSize: 12, color: colors.muted }}>Tu nombre en el juego</label>
-          <Input
-            value={form.username}
-            maxLength={60}
-            placeholder="Ej: Nanix500"
-            onChange={(e) => setForm({ ...form, username: e.target.value })}
-            style={styles.input}
-          />
-
-          <label style={{ fontSize: 12, color: colors.muted }}>Tu ID de usuario en el juego</label>
-          <Input
-            type="number"
-            inputMode="numeric"
-            value={form.playerId || ''}
-            placeholder="Ej: 56020966"
-            onChange={(e) => setForm({ ...form, playerId: parseInt(e.target.value) || 0 })}
-            style={styles.input}
-          />
-
-          <label style={{ fontSize: 12, color: colors.muted }}>
-            Últimos 4 dígitos de tu WhatsApp
-          </label>
-          <Input
-            type="text"
-            inputMode="numeric"
-            maxLength={4}
-            value={form.whatsappLast4}
-            placeholder="Ej: 1234"
-            onChange={(e) =>
-              setForm({ ...form, whatsappLast4: e.target.value.replace(/[^0-9]/g, '').slice(0, 4) })
-            }
-            style={styles.input}
-          />
-          <p style={{ color: colors.muted, fontSize: 12, margin: 0 }}>
-            Solo los ven el admin y el líder de la alianza, para comprobar que eres tú.
-            Los demás jugadores no los ven.
-          </p>
-
-          <span style={{ fontSize: 12, color: colors.muted }}>¿Para qué te apuntas?</span>
-          {IDENTIFICATION_SIGNUPS.map((o) => (
-            <label
-              key={o.value}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: colors.text, cursor: 'pointer' }}
-            >
-              <input
-                type="checkbox"
-                checked={form.signups.includes(o.value)}
-                onChange={() => toggleSignup(o.value)}
-              />
-              {o.label}
-            </label>
-          ))}
-
-          <label style={{ fontSize: 12, color: colors.muted }}>¿Cuánto tiempo planeas estar activo?</label>
-          <Select
-            value={form.availableUntil}
-            onChange={(e) => setForm({ ...form, availableUntil: e.target.value })}
-            style={styles.input}
-          >
-            {IDENTIFICATION_AVAILABILITY.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-
-          <label style={{ fontSize: 12, color: colors.muted }}>Notas (opcional)</label>
-          <TextArea
-            rows={3}
-            maxLength={500}
-            value={form.notes}
-            placeholder="Ej: solo puedo jugar de noche"
-            onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            style={styles.input}
-          />
+          <IdentificationFormFields form={form} onChange={setForm} />
 
           {errors.length > 0 && (
             <div style={{ color: colors.danger, fontSize: 13 }}>
