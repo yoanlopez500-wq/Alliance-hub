@@ -11,11 +11,12 @@
 // de partidas (se reutilizan, no se duplican).
 //
 // Mapa a la base de datos (proyecto Supabase `Supremacy_proyect`):
-//   alliances.identification_form_enabled -> interruptor por alianza.
 //   alliance_identifications -> un registro por jugador y alianza.
 //     Los ultimos 4 SOLO los leen staff y managers de la alianza (lider
 //     y co-lideres; los oficiales basicos NO); la lectura publica pasa
 //     por get_alliance_roster, que los oculta.
+//   El formulario siempre esta activo (sin interruptor, decision de
+//   Yoan, 9 dic 2026): la RPC ya no comprueba ninguna casilla.
 //   El rendimiento pasado sale de la tabla players, ya guardada
 //   (partidas, bajas, muertes). Sin historial = NULLs.
 
