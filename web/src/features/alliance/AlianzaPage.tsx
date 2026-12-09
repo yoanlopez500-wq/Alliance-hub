@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { publicDb, edgeCallAuthed } from '../../lib/api';
+import { publicDb, edgeCallAuthed, fetchMe, type Me } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
-import { useAdmin } from '../../lib/admin';
+import { isStaffRole, useAdmin } from '../../lib/admin';
 import Loader from '../../components/Loader';
 import Badge, { VerificationBadge } from '../../components/Badge';
 import Button from '../../components/Button';
@@ -52,6 +52,20 @@ export default function AlianzaPage() {
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimMsg, setClaimMsg] = useState('');
   const canClaim = !!admin && !!admin.alliance_id && admin.alliance_id !== id;
+
+  // Acceso a la administracion de ESTA alianza (boton «Administrar»): solo
+  // quien la gestiona — su lider, un co-lider o staff vinculado a ella.
+  // El lider/staff va al panel de lider; el co-lider (oficial sin fila
+  // admin) a «Gestion de mi alianza».
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    fetchMe().then(setMe).catch(() => setMe(null));
+  }, []);
+  const isOwnLeader = admin?.role === 'alliance_leader' && admin?.alliance_id === id;
+  const isOwnColeader = me?.officerRole === 'co_leader' && me?.managedAllianceId === id;
+  const isStaffOfThis = isStaffRole(admin?.role) && admin?.alliance_id === id;
+  const canManage = isOwnLeader || isOwnColeader || isStaffOfThis;
+  const manageTo = isOwnColeader && !isOwnLeader && !isStaffOfThis ? '/oficial/alianza' : '/admin/leader-dashboard';
 
   const { data, loading, error } = useApi(async () => {
     const [a, ann, rules, members, matches, flags, claims] = await Promise.all([
@@ -231,6 +245,17 @@ export default function AlianzaPage() {
           ⚠ Nombre similar a{' '}
           <Link to={`/alianzas/${similarId}`} style={{ color: colors.accent, fontWeight: 700 }}>{similarName}</Link>.
           Revisa que sea la alianza que buscas.
+        </div>
+      )}
+
+      {canManage && (
+        <div style={{ marginBottom: 16 }}>
+          <Link to={manageTo} style={{
+            ...styles.btnPrimary, display: 'inline-block', textDecoration: 'none',
+            padding: '10px 18px', borderRadius: 10, fontSize: 14, fontWeight: 700,
+          }}>
+            ⚙️ Administrar esta alianza
+          </Link>
         </div>
       )}
 

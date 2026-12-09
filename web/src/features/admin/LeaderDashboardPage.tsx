@@ -452,6 +452,14 @@ function LeaderDashboard() {
           </div>
         </div>
 
+        {/* Herramientas de la alianza: enlaces a las paginas de gestion. */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
+          <Link to="/admin/identificaciones" style={{ ...cardStyle, textDecoration: 'none', color: colors.text, display: 'block', flex: '1 1 260px' }}>
+            <span style={{ fontSize: 14, fontWeight: 700 }}>🪪 Identificaciones</span>
+            <span style={{ fontSize: 12, color: colors.muted, display: 'block' }}>Formulario y lista de actividad: comparte el enlace en WhatsApp y cada miembro se identifica solo.</span>
+          </Link>
+        </div>
+
         {blocked && !isStaff && (
           <div style={{
             background: 'rgba(255,193,7,0.08)', border: `1px solid ${colors.warning}55`,

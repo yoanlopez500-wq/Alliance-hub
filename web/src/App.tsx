@@ -303,7 +303,7 @@ export default function App() {
           { to: '/mi-espacio', label: 'Mi Espacio' },
           { to: '/alianza/sanciones', label: 'Sanciones' },
         ] : []),
-        ...(isLeader ? [{ to: '/admin/leader-dashboard', label: 'Panel de líder' }] : []),
+        ...(isLeader ? [{ to: '/admin/leader-dashboard', label: 'Panel de líder' }, { to: '/admin/identificaciones', label: '🪪 Identificaciones' }] : []),
       ]} />
       <NavLink to="/perfil" style={navStyle}>🎮 Mi perfil</NavLink>
       <NavLink to="/reportar" style={navStyle}>Reportar</NavLink>
@@ -331,6 +331,7 @@ export default function App() {
       ]} />
       <NavDropdown icon="🗂" label="Gestión" currentPath={location.pathname} items={[
         ...(isLeader ? [{ to: '/admin/leader-dashboard', label: 'Panel de líder' }] : []),
+        ...((isLeader || isStaff) ? [{ to: '/admin/identificaciones', label: '🪪 Identificaciones' }] : []),
         ...(isStaff ? [
           { to: '/admin/jugadores', label: 'Jugadores' },
           { to: '/admin/partidas', label: 'Partidas' },
