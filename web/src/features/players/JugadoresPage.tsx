@@ -10,9 +10,11 @@ import Reveal from '../../components/Reveal';
 import ExpedienteModal from '../../components/ExpedienteModal';
 import SortExplainer, { type ExplainerMode } from '../../components/SortExplainer';
 import { compareBy, makeBayesScorer, SORT_MODES, type SortMode } from '../../lib/ranking';
+import { playerPath } from '../../lib/slugs';
 
 type Player = {
   id: number;
+  slug: string | null;
   current_username: string;
   current_alliance_id: string | null;
 };
@@ -69,7 +71,7 @@ export default function JugadoresPage() {
   const { data: players, loading, error } = useApi<Player[]>(async () => {
     const { data, error: e } = await publicDb
       .from('players')
-      .select('id, current_username, current_alliance_id')
+      .select('id, slug, current_username, current_alliance_id')
       .order('current_username');
     if (e) throw new Error(e.message);
     return data as Player[];
@@ -287,7 +289,16 @@ export default function JugadoresPage() {
                       }}>
                         {p.current_username}
                       </div>
-                      <div style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>ID {p.id}</div>
+                      <div style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>
+                        ID {p.id} ·{' '}
+                        <Link
+                          to={playerPath(p)}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ color: colors.accent, fontWeight: 700, textDecoration: 'none' }}
+                        >
+                          alliancehub.app{playerPath(p)}
+                        </Link>
+                      </div>
                     </div>
                     <Badge
                       label={libre ? 'LIBRE' : 'FICHADO'}

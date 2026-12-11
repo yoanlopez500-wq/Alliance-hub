@@ -12,9 +12,11 @@ import Reveal from '../../components/Reveal';
 import PushToggle from '../../components/PushToggle';
 import { VerificationBadge } from '../../components/Badge';
 import PublicDuels from '../../components/PublicDuels';
+import ShareLinkButton from '../../components/ShareLinkButton';
+import { absoluteUrl, matchPath, slugify } from '../../lib/slugs';
 
 type Match = {
-  id: string; name: string; status: string; match_type: string | null;
+  id: string; slug: string | null; name: string; status: string; match_type: string | null;
   category: string | null; alliance_id: string | null; max_players: number | null;
   created_at: string; event_id?: string | null; _fromAlliance?: boolean;
 };
@@ -24,7 +26,7 @@ type MatchRequest = {
 };
 type Alliance = { id: string; name: string; tag: string; verification_status: string | null };
 type ExternalGame = {
-  id: string; title: string; subtitle: string; description: string;
+  id: string; slug: string | null; title: string; subtitle: string; description: string;
   contact_url: string; start_date: string | null; end_date: string | null;
 };
 type ExternalRoom = {
@@ -32,7 +34,7 @@ type ExternalRoom = {
   max_players: number | null; registered_players: number; sort_order: number;
 };
 type MatchEvent = {
-  id: string; name: string; description: string; image_url: string;
+  id: string; slug: string | null; name: string; description: string; image_url: string;
   start_date: string | null; end_date: string | null; status: string;
   room_count: number; max_players: number | null; registered_players: number;
 };
@@ -71,11 +73,11 @@ export default function DashboardPage() {
 
   const { data, loading, error, reload } = useApi<{ matches: Match[]; alliances: Alliance[]; requests: MatchRequest[]; externals: ExternalGame[]; externalRooms: ExternalRoom[]; events: MatchEvent[]; confirmedByMatch: Map<string, number> }>(async () => {
     const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }, { data: xrooms, error: e5 }, { data: evs, error: e6 }] = await Promise.all([
-      publicDb.from('public_matches_view').select('id, name, status, match_type, category, alliance_id, max_players, created_at, event_id').order('created_at', { ascending: false }).limit(50),
+      publicDb.from('public_matches_view').select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id').order('created_at', { ascending: false }).limit(50),
       publicDb.from('alliances').select('id, name, tag, verification_status'),
       publicDb.from('public_match_requests_view').select('id, name, description, match_type, max_players, status, created_at').order('created_at', { ascending: false }).limit(20),
       // Torneo aliado Batallon Supremay: republicado via partner-game-sync.
-      publicDb.from('external_games').select('id, title, subtitle, description, contact_url, start_date, end_date')
+      publicDb.from('external_games').select('id, slug, title, subtitle, description, contact_url, start_date, end_date')
         .eq('source', 'batallon').eq('published', true).order('start_date', { ascending: false }).limit(20),
       publicDb.from('external_event_matches_view').select('*'),
       publicDb.from('public_match_events_view').select('*').order('created_at', { ascending: false }).limit(20),
@@ -95,7 +97,7 @@ export default function DashboardPage() {
         const { data: player } = await publicDb.from('players').select('id, current_alliance_id').eq('id', pid).maybeSingle();
         if (player?.current_alliance_id) {
           const { data: am } = await publicDb.from('matches')
-            .select('id, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
+            .select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
             .eq('alliance_id', player.current_alliance_id)
             .order('created_at', { ascending: false }).limit(50);
           const seen = new Set(matches.map((m) => m.id));
@@ -185,7 +187,7 @@ export default function DashboardPage() {
           const st = STATUS_COLORS[m.status] ?? { bg: 'rgba(255,193,7,0.15)', color: '#ffd54f' };
           return (
             <Reveal key={m.id} delay={Math.min(i, 8) * 40}>
-              <Link to={`/partidas/${m.id}`} className="ah-glow-hover" style={{
+              <Link to={matchPath(m)} className="ah-glow-hover" style={{
                 display: 'block', borderRadius: 12, padding: 16, textDecoration: 'none',
                 background: colors.cardAlt, border: `1px solid ${colors.border}`,
               }}>
@@ -210,7 +212,7 @@ export default function DashboardPage() {
           const rooms = (eventRooms.get(ev.id) ?? []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
           return (
             <Reveal key={ev.id} delay={Math.min(filtered.length + i, 8) * 40}>
-              <div className="ah-glow-hover" style={{
+              <div id={ev.slug ?? slugify(ev.name, 'evento')} className="ah-glow-hover" style={{
                 display: 'block', borderRadius: 12, padding: 16,
                 background: colors.cardAlt, border: `1px solid rgba(255,193,7,0.35)`,
               }}>
@@ -221,11 +223,14 @@ export default function DashboardPage() {
                   </span>
                 </div>
                 <h3 style={{ color: colors.text, margin: '0 0 4px' }}>{ev.name}</h3>
+                <p style={{ margin: '0 0 8px' }}>
+                  <ShareLinkButton small url={`${absoluteUrl('/partidas')}#${ev.slug ?? slugify(ev.name, 'evento')}`} title={`${ev.name} · AllianceHub`} label="🔗 Compartir evento" />
+                </p>
                 {ev.description ? <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 8px' }}>{ev.description.length > 140 ? ev.description.slice(0, 140) + '…' : ev.description}</p> : null}
                 {rooms.map((r) => {
                   const st = STATUS_COLORS[r.status] ?? { bg: 'rgba(255,193,7,0.15)', color: '#ffd54f' };
                   return (
-                    <Link key={r.id} to={`/partidas/${r.id}`} style={{
+                    <Link key={r.id} to={matchPath(r)} style={{
                       display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
                       padding: '6px 10px', marginBottom: 6, borderRadius: 8, textDecoration: 'none',
                       background: 'rgba(255,255,255,0.03)', border: `1px solid ${colors.border}`,
@@ -246,7 +251,7 @@ export default function DashboardPage() {
           const rooms = roomsByExternal.get(g.id) ?? [];
           return (
             <Reveal key={g.id} delay={Math.min(filtered.length + eventsVisible.length + i, 8) * 40}>
-              <div className="ah-glow-hover" style={{
+              <div id={g.slug ?? slugify(g.title, 'evento')} className="ah-glow-hover" style={{
                 display: 'block', borderRadius: 12, padding: 16,
                 background: colors.cardAlt, border: `1px solid rgba(129,199,132,0.35)`,
               }}>
@@ -279,9 +284,12 @@ export default function DashboardPage() {
                 })}
                 {rooms.length > 4 && <p style={{ color: colors.muted, fontSize: 11, margin: '2px 0 6px' }}>+{rooms.length - 4} salas más…</p>}
                 {g.description ? <p style={{ color: colors.muted, fontSize: 12, margin: '0 0 8px' }}>{g.description.length > 140 ? g.description.slice(0, 140) + '…' : g.description}</p> : null}
-                <a href={g.contact_url || BATALLON_URL} target="_blank" rel="noopener noreferrer" style={{ ...styles.btnPrimary, display: 'inline-block', padding: '6px 12px', textDecoration: 'none', fontSize: 12 }}>
-                  Contactar / Inscribirse
-                </a>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <a href={g.contact_url || BATALLON_URL} target="_blank" rel="noopener noreferrer" style={{ ...styles.btnPrimary, display: 'inline-block', padding: '6px 12px', textDecoration: 'none', fontSize: 12 }}>
+                    Contactar / Inscribirse
+                  </a>
+                  <ShareLinkButton small url={`${absoluteUrl('/partidas')}#${g.slug ?? slugify(g.title, 'evento')}`} title={`${g.title} · AllianceHub`} label="🔗 Compartir torneo" />
+                </div>
               </div>
             </Reveal>
           );

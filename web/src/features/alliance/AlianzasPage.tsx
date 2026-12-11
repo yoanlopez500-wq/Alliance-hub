@@ -9,9 +9,10 @@ import Reveal from '../../components/Reveal';
 import PrestigeBadge from '../../components/PrestigeBadge';
 import { VerificationBadge } from '../../components/Badge';
 import type { PrestigeDefinition } from '../../lib/prestige';
+import { alliancePath } from '../../lib/slugs';
 
 type Alliance = {
-  id: string; name: string; tag: string; description: string | null;
+  id: string; slug: string | null; name: string; tag: string; description: string | null;
   verification_status: string | null;
   member_count?: number | null;
   profile?: { accent_color?: string; welcome_text?: string | null } | null;
@@ -34,7 +35,7 @@ export default function AlianzasPage() {
   const { data: alliances, loading, error } = useApi<Alliance[]>(async () => {
     const { data, error: e } = await publicDb
       .from('alliances')
-      .select('id, name, tag, description, profile, verification_status')
+      .select('id, slug, name, tag, description, profile, verification_status')
       .order('name');
     if (e) throw new Error(e.message);
     // Si hay parecidas, la verificada primero: que nadie confunda un
@@ -135,13 +136,13 @@ export default function AlianzasPage() {
           rows={alliances}
           loading={loading}
           empty="Todavía no hay alianzas registradas"
-          onRowClick={(a) => navigate(`/alianzas/${a.id}`)}
+          onRowClick={(a) => navigate(alliancePath(a))}
           columns={[
             {
               key: 'name', header: 'Alianza',
               render: (a) => (
                 <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Link to={`/alianzas/${a.id}`} onClick={(e) => e.stopPropagation()}
+                  <Link to={alliancePath(a)} onClick={(e) => e.stopPropagation()}
                     style={{ color: a.profile?.accent_color ?? colors.accent, fontWeight: 700, textDecoration: 'none' }}>
                     {a.name} <span style={{ color: colors.muted, fontWeight: 500 }}>[{a.tag}]</span>
                   </Link>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { publicDb, edgeCallAuthed, fetchMe, type Me } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
@@ -15,9 +15,11 @@ import { PrestigeBadgeList } from '../../components/PrestigeBadge';
 import type { PrestigeDefinition } from '../../lib/prestige';
 import { colors, styles } from '../../theme';
 import { fetchPublicSlugForAlliance } from '../../lib/publicAlliancePage';
+import ShareLinkButton from '../../components/ShareLinkButton';
+import { absoluteUrl, alliancePath, isUuid, matchPath } from '../../lib/slugs';
 
 type Alliance = {
-  id: string; name: string; tag: string; description: string | null;
+  id: string; slug: string | null; name: string; tag: string; description: string | null;
   verification_status: string | null;
   profile: {
     banner_url?: string | null; logo_url?: string | null; accent_color?: string;
@@ -38,7 +40,31 @@ const COMMUNITY_COLORS: Record<string, string> = {
  * Con sesion de jugador permite solicitar entrada a la alianza.
  */
 export default function AlianzaPage() {
-  const { id = '' } = useParams();
+  // Acepta slug con nombre (/alianzas/los-guerreros-aguila) y el
+  // uuid viejo (redirige al slug).
+  const { id: param = '' } = useParams();
+  const navigate = useNavigate();
+  const [resolved, setResolved] = useState<{ id: string; slug: string | null } | null>(
+    isUuid(param) ? { id: param, slug: null } : null,
+  );
+  const [resolveFailed, setResolveFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await publicDb.from('alliances').select('id, slug')
+        .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
+        .maybeSingle();
+      if (cancelled) return;
+      if (!data) { setResolveFailed(true); return; }
+      const row = data as { id: string; slug: string | null };
+      setResolved(row);
+      if (row.slug && param !== row.slug) {
+        navigate(alliancePath(row), { replace: true });
+      }
+    })().catch(() => { if (!cancelled) setResolveFailed(true); });
+    return () => { cancelled = true; };
+  }, [param, navigate]);
+  const id = resolved?.id ?? '';
   const { session } = usePlayerSession();
   const { admin } = useAdmin();
   const playerId = session?.playerId ?? null;
@@ -65,6 +91,7 @@ export default function AlianzaPage() {
   // Pagina publica con slug vanity (/a/<slug>), si la alianza confirmada la tiene.
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
   useEffect(() => {
+    if (!id) return;
     let cancelled = false;
     fetchPublicSlugForAlliance(id)
       .then((slug) => { if (!cancelled) setPublicSlug(slug); })
@@ -79,7 +106,7 @@ export default function AlianzaPage() {
 
   const { data, loading, error } = useApi(async () => {
     const [a, ann, rules, members, matches, flags, claims] = await Promise.all([
-      publicDb.from('alliances').select('id, name, tag, description, profile, verification_status').eq('id', id).single(),
+      publicDb.from('alliances').select('id, slug, name, tag, description, profile, verification_status').eq('id', id).single(),
       publicDb.from('public_alliance_announcements_view')
         .select('id, alliance_id, title, body, image_url, is_pinned, created_at')
         .or(`alliance_id.eq.${id},alliance_id.is.null`)
@@ -90,7 +117,7 @@ export default function AlianzaPage() {
       publicDb.from('alliance_memberships')
         .select('player_id, players:player_id(current_username)')
         .eq('alliance_id', id).eq('status', 'approved'),
-      publicDb.from('public_matches_view').select('id, name, match_type, status').eq('alliance_id', id).limit(12),
+      publicDb.from('public_matches_view').select('id, slug, name, match_type, status').eq('alliance_id', id).limit(12),
       // Parecidos pendientes con esta alianza (en ambos sentidos).
       publicDb.from('alliance_similarity_flags')
         .select('id, alliance_id, similar_to_alliance_id, level, reason')
@@ -104,10 +131,12 @@ export default function AlianzaPage() {
     const flagRows = ((flags.data as { similar_to_alliance_id: string; alliance_id: string; level: string; reason: string | null }[]) ?? []);
     let similarName: string | null = null;
     let similarId: string | null = null;
+    let similarSlug: string | null = null;
     const otherId = flagRows.map((f) => (f.alliance_id === id ? f.similar_to_alliance_id : f.alliance_id))[0];
     if (otherId) {
-      const { data: other } = await publicDb.from('alliances').select('id, name').eq('id', otherId).maybeSingle();
+      const { data: other } = await publicDb.from('alliances').select('id, slug, name').eq('id', otherId).maybeSingle();
       similarName = (other as { name: string } | null)?.name ?? null;
+      similarSlug = (other as { slug: string | null } | null)?.slug ?? null;
       similarId = otherId;
     }
     return {
@@ -118,9 +147,10 @@ export default function AlianzaPage() {
       matches: matches.data ?? [],
       similarName,
       similarId,
+      similarSlug,
       claimOpen: ((claims.data as unknown[]) ?? []).length > 0,
     };
-  }, [id]);
+  }, [id], { skip: !id });
 
   // Prestigios de alianza desbloqueados (evaluados en vivo por formula)
   const { data: prestiges } = useApi<PrestigeDefinition[]>(async () => {
@@ -161,10 +191,11 @@ export default function AlianzaPage() {
     }
   }
 
-  if (loading) return <Loader />;
+  if (resolveFailed) return <p style={{ color: colors.danger }}>Alianza no encontrada</p>;
+  if (loading || !id) return <Loader />;
   if (error || !data) return <p style={{ color: colors.danger }}>{error ?? 'Alianza no encontrada'}</p>;
 
-  const { alliance, announcements, rules, members, matches, similarName, similarId, claimOpen: hasOpenClaim } = data;
+  const { alliance, announcements, rules, members, matches, similarName, similarId, similarSlug, claimOpen: hasOpenClaim } = data;
   const p = alliance.profile ?? {};
   const banner = p.banner_url;
   const logo = p.logo_url;
@@ -247,6 +278,16 @@ export default function AlianzaPage() {
         <p style={{ color: colors.muted, marginTop: -8 }}>{alliance.description}</p>
       )}
 
+      <p style={{ margin: '0 0 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <ShareLinkButton
+          url={absoluteUrl(publicSlug ? `/a/${publicSlug}` : alliancePath(alliance))}
+          title={`${alliance.name} · AllianceHub`}
+          label="🔗 Compartir alianza"
+        />
+        <span style={{ color: colors.muted, fontSize: 13, overflowWrap: 'anywhere' }}>
+          alliancehub.app{publicSlug ? `/a/${publicSlug}` : alliancePath(alliance)}
+        </span>
+      </p>
       {publicSlug && (
         <p style={{ margin: '0 0 16px', fontSize: 14 }}>
           <Link to={`/a/${publicSlug}`} style={{ color: colors.accent, fontWeight: 800, textDecoration: 'none', overflowWrap: 'anywhere' }}>
@@ -261,7 +302,7 @@ export default function AlianzaPage() {
           borderRadius: 10, padding: '10px 14px', fontSize: 13, marginBottom: 16,
         }}>
           ⚠ Nombre similar a{' '}
-          <Link to={`/alianzas/${similarId}`} style={{ color: colors.accent, fontWeight: 700 }}>{similarName}</Link>.
+          <Link to={alliancePath({ id: similarId, slug: similarSlug })} style={{ color: colors.accent, fontWeight: 700 }}>{similarName}</Link>.
           Revisa que sea la alianza que buscas.
         </div>
       )}
@@ -375,7 +416,7 @@ export default function AlianzaPage() {
         <Section title={`Partidas (${matches.length})`}>
           {matches.map((m: any) => (
             <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.border}`, fontSize: 14 }}>
-              <span style={{ color: colors.text }}>{m.name}</span>
+              <Link to={matchPath(m)} style={{ color: colors.text, textDecoration: 'none', fontWeight: 600 }}>{m.name}</Link>
               <MatchTypeBadge typeId={m.match_type} />
             </div>
           ))}

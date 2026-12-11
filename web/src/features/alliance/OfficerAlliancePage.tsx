@@ -8,6 +8,8 @@ import Button from '../../components/Button';
 import { Select } from '../../components/Field';
 import Loader from '../../components/Loader';
 import PanelAlianzasCard from '../../components/PanelAlianzasCard';
+import { getOrCreateNamedShortLink, shortLinkUrl } from '../../lib/shortLinks';
+import { playerPath, slugify } from '../../lib/slugs';
 
 /**
  * OfficerAlliancePage — "Gestion de mi alianza" para oficiales/co-lideres.
@@ -20,6 +22,7 @@ import PanelAlianzasCard from '../../components/PanelAlianzasCard';
 interface MemberRow {
   membershipId: string;
   playerId: number;
+  slug: string | null;
   username: string;
   membershipRole: string;
 }
@@ -38,7 +41,7 @@ export default function OfficerAlliancePage() {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [meLoading, setMeLoading] = useState(true);
-  const [alliance, setAlliance] = useState<{ id: string; name: string; tag: string | null } | null>(null);
+  const [alliance, setAlliance] = useState<{ id: string; slug: string | null; name: string; tag: string | null } | null>(null);
   const [members, setMembers] = useState<MemberRow[] | null>(null);
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [officerRoles, setOfficerRoles] = useState<Map<number, string>>(new Map());
@@ -56,7 +59,7 @@ export default function OfficerAlliancePage() {
   // Invitar oficial (co-lider)
   const [inviteTarget, setInviteTarget] = useState<MemberRow | null>(null);
   const [inviteRole, setInviteRole] = useState<'officer' | 'co_leader'>('officer');
-  const [inviteResult, setInviteResult] = useState<{ code: string; name: string } | null>(null);
+  const [inviteResult, setInviteResult] = useState<{ code: string; name: string; link: string } | null>(null);
 
   const allianceId = me?.managedAllianceId ?? null;
   const isColeader = me?.officerRole === 'co_leader';
@@ -76,17 +79,17 @@ export default function OfficerAlliancePage() {
   const load = useCallback(async () => {
     if (!allianceId) return;
     try {
-      const { data: al } = await publicDb.from('alliances').select('id, name, tag').eq('id', allianceId).maybeSingle();
-      setAlliance((al as { id: string; name: string; tag: string | null }) ?? null);
+      const { data: al } = await publicDb.from('alliances').select('id, slug, name, tag').eq('id', allianceId).maybeSingle();
+      setAlliance((al as { id: string; slug: string | null; name: string; tag: string | null }) ?? null);
 
       const { data: ms } = await publicDb.from('alliance_memberships')
         .select('id, player_id, role').eq('alliance_id', allianceId).eq('status', 'approved');
       const mids = (ms ?? []) as { id: string; player_id: number; role: string }[];
       const playersRes = mids.length
-        ? await publicDb.from('players').select('id, current_username').in('id', mids.map((m) => m.player_id))
+        ? await publicDb.from('players').select('id, slug, current_username').in('id', mids.map((m) => m.player_id))
         : { data: [] as { id: number; current_username: string | null }[] };
-      const names = new Map(((playersRes.data ?? []) as { id: number; current_username: string | null }[]).map((p) => [p.id, p.current_username ?? `#${p.id}`]));
-      setMembers(mids.map((m) => ({ membershipId: m.id, playerId: m.player_id, username: names.get(m.player_id) ?? `#${m.player_id}`, membershipRole: m.role ?? 'member' })));
+      const byId = new Map(((playersRes.data ?? []) as { id: number; slug: string | null; current_username: string | null }[]).map((p) => [p.id, p]));
+      setMembers(mids.map((m) => ({ membershipId: m.id, playerId: m.player_id, slug: byId.get(m.player_id)?.slug ?? null, username: byId.get(m.player_id)?.current_username ?? `#${m.player_id}`, membershipRole: m.role ?? 'member' })));
 
       const { data: rq } = await publicDb.from('alliance_memberships')
         .select('id, player_id, requested_at').eq('alliance_id', allianceId)
@@ -154,7 +157,20 @@ export default function OfficerAlliancePage() {
         expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       });
       if (error) throw error;
-      setInviteResult({ code, name: inviteTarget.username });
+      // Enlace con nombre: /j/<alianza>-oficial-<código>. El código
+      // sigue siendo la llave (invitación secreta de 7 días).
+      let link = `https://alliancehub.app/registro/oficial?code=${code}`;
+      try {
+        const named = await getOrCreateNamedShortLink(
+          link,
+          `${alliance?.slug ?? slugify(alliance?.name, 'alianza')}-oficial`,
+          undefined,
+          allianceId,
+          { secretSuffix: true },
+        );
+        link = shortLinkUrl(named);
+      } catch { /* queda el enlace directo */ }
+      setInviteResult({ code, name: inviteTarget.username, link });
       setInviteTarget(null);
     } catch (e: any) { showToast(e.message || 'Error creando la invitación'); }
     finally { setBusy(false); }
@@ -262,7 +278,7 @@ export default function OfficerAlliancePage() {
                   {isLeader && <span style={{ fontSize: 11, fontWeight: 700, color: colors.warning }}>👑 LÍDER</span>}
                   {offRole === 'co_leader' && <span style={{ fontSize: 11, fontWeight: 700, color: colors.purple }}>⭐ CO-LÍDER</span>}
                   {offRole === 'officer' && <span style={{ fontSize: 11, fontWeight: 700, color: colors.info }}>🎖 OFICIAL</span>}
-                  <Link to={`/jugador/${m.playerId}`} className="ah-member-action">👤 Perfil</Link>
+                  <Link to={playerPath({ id: m.playerId, slug: m.slug })} className="ah-member-action">👤 Perfil</Link>
                   {isColeader && !isLeader && <Link to={`/alianza/sanciones?prefill_player=${m.playerId}`} className="ah-member-action">⚡ Strike</Link>}
                   {isColeader && !isLeader && !offRole && (
                     <button onClick={() => { setInviteRole('officer'); setInviteTarget(m); }} className="ah-member-action">🎖 Invitar</button>
@@ -334,11 +350,12 @@ export default function OfficerAlliancePage() {
           <div style={{ background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 16, padding: 24, maxWidth: 480, width: '100%' }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0, color: colors.text }}>✅ Invitación creada — {inviteResult.name}</h3>
             <p style={{ fontSize: 13, color: colors.muted }}>
-              El jugador la verá como notificación. Código: <b style={{ color: colors.accent }}>{inviteResult.code}</b> (válido 7 días).
+              El jugador la verá como notificación. Enlace válido 7 días:
+              <br /><b style={{ color: colors.accent, overflowWrap: 'anywhere' }}>{inviteResult.link}</b>
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button variant="ghost" onClick={() => setInviteResult(null)}>Cerrar</Button>
-              <Button onClick={() => { navigator.clipboard?.writeText(`https://alliancehub.app/registro/oficial?code=${inviteResult.code}`).catch(() => {}); showToast('Enlace copiado'); }}>📋 Copiar enlace</Button>
+              <Button onClick={() => { navigator.clipboard?.writeText(inviteResult.link).catch(() => {}); showToast('Enlace copiado'); }}>📋 Copiar enlace</Button>
             </div>
           </div>
         </div>

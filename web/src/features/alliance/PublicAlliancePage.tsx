@@ -11,6 +11,8 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { colors, styles } from '../../theme';
 import PublicDuels from '../../components/PublicDuels';
+import ShareLinkButton from '../../components/ShareLinkButton';
+import { absoluteUrl } from '../../lib/slugs';
 import {
   PANEL_ALIANZAS_URL,
   fetchPublicAlliancePage,
@@ -153,6 +155,16 @@ export default function PublicAlliancePage() {
           <p style={{ color: colors.muted, fontSize: 12, textAlign: 'center', margin: '10px 0 0' }}>
             El formulario es del Panel de Alianzas: solo pide tu usuario, tu ID y los
             últimos 4 dígitos de tu WhatsApp. AllianceHub no recopila números.
+          </p>
+          <p style={{ textAlign: 'center', margin: '16px 0 0', display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+            <ShareLinkButton
+              url={absoluteUrl(`/a/${page.slug}`)}
+              title={`${page.name} · AllianceHub`}
+              label="🔗 Compartir esta página"
+            />
+            <span style={{ color: colors.muted, fontSize: 13, overflowWrap: 'anywhere' }}>
+              alliancehub.app/a/{page.slug}
+            </span>
           </p>
         </div>
       </div>

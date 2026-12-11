@@ -7,9 +7,10 @@ import { colors, styles } from '../../theme';
 import DataTable from '../../components/DataTable';
 import Loader from '../../components/Loader';
 import Reveal from '../../components/Reveal';
+import { playerPath } from '../../lib/slugs';
 
 interface Row {
-  id: number; username: string; allianceLabel: string;
+  id: number; slug: string | null; username: string; allianceLabel: string;
   kills: number; deaths: number; kd: string; status: string;
 }
 
@@ -44,7 +45,7 @@ function Players() {
       const s = stats[p.id] || { kills: 0, deaths: 0, games: 0 };
       const alli = allianceById(als, p.alliance_id);
       return {
-        id: p.id,
+        id: p.id, slug: p.slug ?? null,
         username: p.current_username || 'Sin nombre',
         allianceLabel: alli ? `${alli.name} [${alli.tag}]` : '-',
         kills: s.kills, deaths: s.deaths,
@@ -106,7 +107,7 @@ function Players() {
                 )}
               </span>
             ) },
-            { key: 'view', header: '', render: (r) => <Link to={`/jugador/${r.id}`} style={{ color: colors.accent, fontSize: 12, fontWeight: 700 }}>Ver</Link> },
+            { key: 'view', header: '', render: (r) => <Link to={playerPath(r)} style={{ color: colors.accent, fontSize: 12, fontWeight: 700 }}>Ver</Link> },
           ]}
         />
       )}

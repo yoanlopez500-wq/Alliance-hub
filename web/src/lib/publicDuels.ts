@@ -14,6 +14,10 @@ export type PublicDuelStatus = 'pending' | 'accepted' | 'played';
 
 export interface PublicDuel {
   id: string;
+  /** Slug del duelo: <retador>-vs-<oponente> (contrato census). */
+  slug?: string | null;
+  /** Enlace para compartir: alliancehub.app/partidas/<slug>. */
+  share_url?: string | null;
   challenger_name: string;
   challenger_slug: string | null;
   opponent_name: string;
@@ -64,4 +68,32 @@ export async function fetchPublicDuels(slug?: string): Promise<PublicDuel[]> {
   });
   if (error) return [];
   return safePublicDuels(data);
+}
+
+/**
+ * Enlace para compartir un duelo, siempre con nombre:
+ * alliancehub.app/partidas/<retador>-vs-<oponente>.
+ * Se usa share_url de la RPC tal cual si viene; si el despliegue
+ * census aún no lo trae, se arma desde slug o desde los slugs de
+ * las dos alianzas. Nunca un id/hash.
+ */
+export function duelShareUrl(duel: PublicDuel): string | null {
+  if (typeof duel.share_url === 'string'
+    && /^https:\/\/alliancehub\.app\/partidas\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(duel.share_url)) {
+    return duel.share_url;
+  }
+  const slug = duel.slug
+    || (duel.challenger_slug && duel.opponent_slug
+      ? `${duel.challenger_slug}-vs-${duel.opponent_slug}` : null);
+  if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
+  return `${typeof window !== 'undefined' ? window.location.origin : 'https://alliancehub.app'}/partidas/${slug}`;
+}
+
+/** Slug de un duelo (de la RPC o armado con las dos alianzas). */
+export function duelSlug(duel: PublicDuel): string | null {
+  if (duel.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(duel.slug)) return duel.slug;
+  if (duel.challenger_slug && duel.opponent_slug) {
+    return `${duel.challenger_slug}-vs-${duel.opponent_slug}`;
+  }
+  return null;
 }

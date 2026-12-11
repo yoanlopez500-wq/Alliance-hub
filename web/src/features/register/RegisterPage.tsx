@@ -7,9 +7,11 @@ import { colors, styles } from '../../theme';
 import Button from '../../components/Button';
 import Loader from '../../components/Loader';
 import PushToggle from '../../components/PushToggle';
+import { isUuid, matchPath } from '../../lib/slugs';
 
 interface MatchInfo {
   id: string;
+  slug: string | null;
   name: string;
   status: string;
   match_type: string;
@@ -31,7 +33,29 @@ export default function RegisterPage() {
   const anyPlayerId = useAnyPlayerId();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const matchId = params.get('match');
+  // ?match=<slug-con-nombre> (antes uuid; el uuid viejo sigue valiendo
+  // y se canonicaliza al slug).
+  const matchParam = params.get('match');
+  const [resolvedMatchId, setResolvedMatchId] = useState<string | null>(
+    matchParam && isUuid(matchParam) ? matchParam : null,
+  );
+  const matchId = resolvedMatchId;
+  useEffect(() => {
+    if (!matchParam) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await publicDb.from('matches').select('id, slug')
+        .eq(isUuid(matchParam) ? 'id' : 'slug', isUuid(matchParam) ? matchParam : matchParam.toLowerCase())
+        .maybeSingle();
+      if (cancelled || !data) return;
+      const row = data as { id: string; slug: string | null };
+      setResolvedMatchId(row.id);
+      if (row.slug && matchParam !== row.slug) {
+        navigate(`/registro?match=${row.slug}`, { replace: true });
+      }
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [matchParam, navigate]);
 
   const [match, setMatch] = useState<MatchInfo | null>(null);
   const [regStatus, setRegStatus] = useState<RegStatus>(null);
@@ -128,7 +152,7 @@ export default function RegisterPage() {
     })();
   }, [loading, playerId, matchId]);
 
-  if (!matchId) return <Navigate to="/" replace />;
+  if (!matchParam) return <Navigate to="/" replace />;
   if (!loading && !session) return <Navigate to="/login" replace />;
 
   async function doRegister() {
@@ -151,7 +175,7 @@ export default function RegisterPage() {
       } else {
         setSuccess('✓ ¡Registrado! Redirigiendo…');
         setRegStatus('confirmed');
-        setTimeout(() => navigate('/partidas/' + matchId), 1500);
+        setTimeout(() => navigate(match ? matchPath(match) : '/partidas'), 1500);
       }
       void regStatus;
     } catch (e: any) {

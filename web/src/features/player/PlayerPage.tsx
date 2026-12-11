@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { publicDb, hasAdminSessionMarker } from '../../lib/api';
 import { useAdmin } from '../../lib/admin';
 import { computeEffectiveKills, attachStrikeTypes } from '../../lib/sanctions';
@@ -9,11 +9,16 @@ import Loader from '../../components/Loader';
 import Reveal from '../../components/Reveal';
 import { PrestigeBadgeList } from '../../components/PrestigeBadge';
 import type { PrestigeDefinition } from '../../lib/prestige';
+import ShareLinkButton from '../../components/ShareLinkButton';
+import { absoluteUrl, isNumericId, playerPath } from '../../lib/slugs';
 import { UNIT_CATEGORY_META, unitLabel, unitCategoryOf } from '../../lib/units';
 
 /** PlayerPage — puerto de player.js: perfil publico + strikes + bajas efectivas. */
 export default function PlayerPage() {
-  const { id } = useParams<{ id: string }>();
+  // Acepta slug con nombre (/jugador/nanix500) y el id numérico
+  // viejo (redirige al slug).
+  const { id: param } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { admin } = useAdmin();
   const adminSession = hasAdminSessionMarker();
   const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading');
@@ -26,12 +31,18 @@ export default function PlayerPage() {
   const [stats, setStats] = useState({ effKills: 0, penaltyPct: 0, totalDeaths: 0, games: 0, kd: '0.00', strikeCount: 0 });
 
   useEffect(() => {
-    if (!id) { setState('error'); setErrorMsg('ID de jugador no especificado'); return; }
+    if (!param) { setState('error'); setErrorMsg('Jugador no especificado'); return; }
     (async () => {
       try {
-        const { data: player, error } = await publicDb.from('public_players_view').select('*').eq('id', id).single();
+        const { data: player, error } = await publicDb.from('public_players_view').select('*')
+          .eq(isNumericId(param) ? 'id' : 'slug', isNumericId(param) ? param : param.toLowerCase())
+          .single();
         if (error) throw error;
         if (!player) { setState('error'); setErrorMsg('Jugador no encontrado'); return; }
+        const id = String((player as any).id);
+        if ((player as any).slug && param !== (player as any).slug) {
+          navigate(playerPath(player as any), { replace: true });
+        }
 
         const { data: rankingRow } = await publicDb.from('public_rankings_view')
           .select('total_kills, total_deaths, games_played').eq('player_id', id).maybeSingle();
@@ -81,7 +92,7 @@ export default function PlayerPage() {
         setErrorMsg('Error: ' + (e?.message ?? e));
       }
     })();
-  }, [id]);
+  }, [param, navigate]);
 
   if (state === 'loading') return <Loader />;
   if (state === 'error') {
@@ -117,6 +128,17 @@ export default function PlayerPage() {
               </h1>
               <p style={{ margin: 0, fontSize: 13, color: colors.muted }}>
                 {alliance ? `${alliance.name} [${alliance.tag}]` : 'Sin alianza'}
+              </p>
+              <p style={{ margin: '10px 0 0', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <ShareLinkButton
+                  small
+                  url={absoluteUrl(playerPath(profile))}
+                  title={`${profile.current_username} · AllianceHub`}
+                  label="🔗 Compartir perfil"
+                />
+                <span style={{ color: colors.muted, fontSize: 12, overflowWrap: 'anywhere' }}>
+                  alliancehub.app{playerPath(profile)}
+                </span>
               </p>
             </div>
           </div>
@@ -178,7 +200,7 @@ export default function PlayerPage() {
             <PrestigeBadgeList prestiges={prestiges} />
           </div>
           <PlayerNotes
-            playerId={Number(id)}
+            playerId={Number(profile.id)}
             showComposer={adminSession}
             createScope={null}
             authorName={admin?.display_name ?? 'Staff'}

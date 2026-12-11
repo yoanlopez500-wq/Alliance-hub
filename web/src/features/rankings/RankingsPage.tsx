@@ -15,6 +15,7 @@ import Reveal from '../../components/Reveal';
 import SortExplainer from '../../components/SortExplainer';
 import { VerificationBadge } from '../../components/Badge';
 import JugadoresPage from '../players/JugadoresPage';
+import { alliancePath, playerPath } from '../../lib/slugs';
 
 type Tab = 'players' | 'alliances' | 'duels' | 'strikes' | 'market';
 
@@ -91,6 +92,18 @@ export default function RankingsPage() {
   const [duels, setDuels] = useState<{ matches: any[]; alliances: Record<number, any>; standings: any[] } | null>(null);
   const [strikes, setStrikes] = useState<any[] | null>(null);
   const [showHelp, setShowHelp] = useState(false);
+  // Slugs con nombre para enlazar jugadores sin id numérico visible.
+  const [playerSlugs, setPlayerSlugs] = useState<Record<number, string>>({});
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data } = await publicDb.from('public_players_view').select('id, slug');
+        const map: Record<number, string> = {};
+        (data || []).forEach((r: any) => { if (r.slug) map[r.id] = r.slug; });
+        setPlayerSlugs(map);
+      } catch { /* sin slugs, el id redirige al slug al abrir */ }
+    })();
+  }, []);
 
   // ---- Carga de contexto compartido (nulificados, sanciones, strikes) ----
   useEffect(() => {
@@ -204,7 +217,7 @@ export default function RankingsPage() {
     if (tab !== 'alliances' || alliances !== null) return;
     (async () => {
       try {
-        const { data: list } = await publicDb.from('alliances').select('id, name, tag, verification_status');
+        const { data: list } = await publicDb.from('alliances').select('id, slug, name, tag, verification_status');
         const { data: stats } = await publicDb.from('public_alliance_rankings_view')
           .select('alliance_id, member_count, total_kills');
         const byId: Record<number, any> = {};
@@ -252,7 +265,7 @@ export default function RankingsPage() {
         let playersMap: Record<number, any> = {};
         if (ids.length > 0) {
           const { data: pv } = await publicDb.from('public_players_view')
-            .select('id, current_username, current_alliance_id, status, last_seen').in('id', ids);
+            .select('id, slug, current_username, current_alliance_id, status, last_seen').in('id', ids);
           (pv || []).forEach((p: any) => { playersMap[p.id] = p; });
         }
         const rows = Object.entries(counts)
@@ -359,7 +372,7 @@ export default function RankingsPage() {
                 ) },
                 { key: 'username', header: 'Jugador', render: (r) => (
                   <span>
-                    <Link to={`/jugador/${r.id}`} style={{ color: colors.accent, fontWeight: 600 }}>{r.username}</Link>
+                    <Link to={playerPath({ id: r.id, slug: playerSlugs[r.id] })} style={{ color: colors.accent, fontWeight: 600 }}>{r.username}</Link>
                     {r.penalty > 0 && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: 'rgba(239,83,80,0.2)', color: colors.danger, marginLeft: 6 }}>-{r.penalty}%</span>}
                   </span>
                 ) },
@@ -386,7 +399,7 @@ export default function RankingsPage() {
           {!alliances ? <Loader /> : alliances.length === 0 ? <p style={{ color: colors.muted, textAlign: 'center' }}>Sin alianzas registradas</p> : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
               {alliances.map((a, i) => (
-                <Link key={a.id} to={`/alianzas/${a.id}`} style={{ textDecoration: 'none' }}>
+                <Link key={a.id} to={alliancePath(a)} style={{ textDecoration: 'none' }}>
                   <div style={{ ...styles.card, transition: 'border-color 0.2s' }} className="ah-glow-hover">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <div style={{ fontSize: 22, fontWeight: 800, color: colors.accent }}>#{i + 1}</div>
@@ -466,7 +479,7 @@ export default function RankingsPage() {
               empty="Sin strikes registrados"
               columns={[
                 { key: 'player', header: 'Jugador', render: (r) => (
-                  <Link to={`/jugador/${r.player.id}`} style={{ color: colors.accent, fontWeight: 600 }}>{r.player.current_username || '?'}</Link>
+                  <Link to={playerPath(r.player)} style={{ color: colors.accent, fontWeight: 600 }}>{r.player.current_username || '?'}</Link>
                 ) },
                 { key: 'tag', header: 'Alianza', render: (r) => <span style={{ color: colors.muted }}>{tagOf(r.player.current_alliance_id)}</span> },
                 { key: 'count', header: 'Strikes', render: (r) => <span style={{ textAlign: 'right', display: 'block', fontWeight: 700, color: colors.danger }}>{r.count}</span> },

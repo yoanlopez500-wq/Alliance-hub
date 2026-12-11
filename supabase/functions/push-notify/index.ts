@@ -244,7 +244,13 @@ async function handler(req: Request): Promise<Response> {
       }
       title = `⚠️ Strike recibido: ${strikeName}`
       notifBody = (strike.reason || 'Se te ha aplicado un strike.').slice(0, 120)
-      targetUrl = strike.match_id ? `/partidas/${strike.match_id}` : `/jugador/${player_id}`
+      if (strike.match_id) {
+        const { data: sm } = await supabase.from('matches').select('slug').eq('id', strike.match_id).maybeSingle()
+        targetUrl = `/partidas/${sm?.slug ?? strike.match_id}`
+      } else {
+        const { data: sp } = await supabase.from('players').select('slug').eq('id', player_id).maybeSingle()
+        targetUrl = `/jugador/${sp?.slug ?? player_id}`
+      }
       tag = `strike-${strike.id}`
     } else {
       const { data: sanction, error: saErr } = await supabase
@@ -328,9 +334,10 @@ async function handler(req: Request): Promise<Response> {
     }
 
     let allianceName = 'Alliance Hub'
+    let allianceSlug: string | null = null
     if (ann.alliance_id) {
-      const { data: al } = await supabase.from('alliances').select('name').eq('id', ann.alliance_id).maybeSingle()
-      if (al) allianceName = al.name
+      const { data: al } = await supabase.from('alliances').select('name, slug').eq('id', ann.alliance_id).maybeSingle()
+      if (al) { allianceName = al.name; allianceSlug = al.slug ?? null }
     }
 
     let subsQuery = supabase.from('push_subscriptions').select('endpoint, p256dh, auth, player_id, alliance_id')
@@ -340,7 +347,7 @@ async function handler(req: Request): Promise<Response> {
     if (!subs || subs.length === 0) return json({ skipped: true, reason: 'no subscriptions' })
     if (dry_run) return json({ dry_run: true, recipients: subs.length, event, announcement: ann.title })
 
-    const targetUrl = ann.alliance_id ? `/alianzas/${ann.alliance_id}` : '/partidas'
+    const targetUrl = ann.alliance_id ? `/alianzas/${allianceSlug ?? ann.alliance_id}` : '/partidas'
     const payload = JSON.stringify({
       title: `📢 ${allianceName}: ${ann.title}`,
       body: (ann.body || '').slice(0, 120),
@@ -476,7 +483,7 @@ async function handler(req: Request): Promise<Response> {
     }
     let matchesQuery = supabase
       .from('matches')
-      .select('id, name, category, status')
+      .select('id, slug, name, category, status')
       .eq('category', 'batallon')
       .eq('status', 'open')
     if (match_id) matchesQuery = matchesQuery.eq('id', match_id)
@@ -531,7 +538,7 @@ async function handler(req: Request): Promise<Response> {
       const payload = JSON.stringify({
         title: `⚔ ${m.name}: inscripcion abierta`,
         body: 'Aun no te inscribes. La inscripcion es por el grupo de WhatsApp del Batallon.',
-        data: { url: `/partidas/${m.id}` },
+        data: { url: `/partidas/${m.slug ?? m.id}` },
         tag: `match-${m.id}-batallon-reminder-${today}-${slot}`,
       })
 
@@ -556,7 +563,7 @@ async function handler(req: Request): Promise<Response> {
 
   const { data: match, error: matchErr } = await supabase
     .from('matches')
-    .select('id, name, match_type, status, alliance_id, category')
+    .select('id, slug, name, match_type, status, alliance_id, category')
     .eq('id', match_id)
     .maybeSingle()
   if (matchErr) return json({ error: `match query failed: ${matchErr.message}` }, 500)
@@ -634,7 +641,7 @@ async function handler(req: Request): Promise<Response> {
   const payload = JSON.stringify({
     title,
     body: notificationBody,
-    data: { url: `/partidas/${match_id}` },
+    data: { url: `/partidas/${match.slug ?? match_id}` },
     tag: `match-${match_id}-${event}`,
   })
 

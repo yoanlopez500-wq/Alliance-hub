@@ -19,11 +19,12 @@ import MatchQuestions from '../match/MatchQuestions';
 import MatchIdentificationRoster from '../match/MatchIdentificationRoster';
 import { identificationFormUrl } from '../../lib/matchIdentification';
 import { ResponsiblesManager } from '../match/MatchResponsibles';
-import { getOrCreateShortLink, revokeShortLink, shortLinkUrl } from '../../lib/shortLinks';
+import { getOrCreateNamedShortLink, revokeShortLink, shortLinkUrl } from '../../lib/shortLinks';
+import { absoluteUrl, matchPath, matchShortLinkName } from '../../lib/slugs';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; event_id: string | null; identification_form_enabled: boolean };
+type Match = { id: string; slug: string | null; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; event_id: string | null; identification_form_enabled: boolean };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -76,8 +77,9 @@ function MatchDetail() {
   const [notFound, setNotFound] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Enlace corto propio (alliancehub.app/j/XXXXXX) para compartir la partida.
-  // El enlace largo sigue existiendo; el corto es solo un atajo.
+  // Enlace con nombre (alliancehub.app/j/<slug-de-la-partida>) para
+  // compartir. Partida privada: /j/<slug>-<código> (el código es la
+  // llave; solo el nombre sería adivinable).
   const [shortUrl, setShortUrl] = useState('');
   const [shortCode, setShortCode] = useState('');
   const [shortBusy, setShortBusy] = useState(false);
@@ -88,14 +90,17 @@ function MatchDetail() {
     setShortCode('');
     (async () => {
       try {
-        const longUrl = `${window.location.origin}/partidas/${match.id}${match.share_token ? `?token=${match.share_token}` : ''}`;
-        const code = await getOrCreateShortLink(longUrl, match.id);
+        const longUrl = `${absoluteUrl(matchPath(match))}${match.is_private && match.share_token ? `?token=${match.share_token}` : ''}`;
+        const code = await getOrCreateNamedShortLink(
+          longUrl, matchShortLinkName(match, 'match'), match.id, undefined,
+          { secretSuffix: match.is_private },
+        );
         if (!cancelled) {
           setShortCode(code);
           setShortUrl(shortLinkUrl(code));
         }
       } catch {
-        // Sin enlace corto no se rompe nada: queda el enlace largo.
+        // Sin enlace con nombre no se rompe nada: queda el de la partida.
         if (!cancelled) setShortUrl('');
       }
     })();
@@ -104,9 +109,9 @@ function MatchDetail() {
     };
   }, [match]);
 
-  // Enlace corto del formulario de identificacion (alliancehub.app/j/XXXXXX).
-  // Solo existe cuando el formulario esta activo: es el enlace que se comparte
-  // en WhatsApp. Reutiliza el mismo sistema de enlaces cortos que la partida.
+  // Enlace con nombre del formulario de identificacion
+  // (alliancehub.app/j/<slug>-identificacion). Solo existe cuando el
+  // formulario esta activo: es el enlace que se comparte en WhatsApp.
   const [formShortUrl, setFormShortUrl] = useState('');
   const [formShortCode, setFormShortCode] = useState('');
   const [formShortBusy, setFormShortBusy] = useState(false);
@@ -121,13 +126,15 @@ function MatchDetail() {
     setFormShortCode('');
     (async () => {
       try {
-        const code = await getOrCreateShortLink(identificationFormUrl(match.id), match.id);
+        const code = await getOrCreateNamedShortLink(
+          identificationFormUrl(match), matchShortLinkName(match, 'identification'), match.id,
+        );
         if (!cancelled) {
           setFormShortCode(code);
           setFormShortUrl(shortLinkUrl(code));
         }
       } catch {
-        // Sin enlace corto no se rompe nada: queda el enlace largo del formulario.
+        // Sin enlace con nombre no se rompe nada: queda el del formulario.
         if (!cancelled) setFormShortUrl('');
       }
     })();
@@ -743,7 +750,7 @@ function MatchDetail() {
   if (!match) return <Loader />;
 
   const alli = allianceById(alliances, match.alliance_id);
-  const shareUrl = `${window.location.origin}/partidas/${match.id}${match.share_token ? `?token=${match.share_token}` : ''}`;
+  const shareUrl = absoluteUrl(matchPath(match));
 
   return (
     <div>
@@ -800,8 +807,10 @@ function MatchDetail() {
           </div>
           <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.muted }}>
             {shortUrl
-              ? 'Enlace corto de AllianceHub (no caduca, desaparece con la partida). El enlace largo sigue funcionando.'
-              : 'Generando el enlace corto… si no aparece, copia el enlace largo de abajo.'}
+              ? (match.is_private
+                ? 'Enlace con nombre de AllianceHub (no caduca, desaparece con la partida). Como la partida es privada lleva un código corto al final: ese código es la llave, no lo quites.'
+                : 'Enlace con nombre de AllianceHub (no caduca, desaparece con la partida).')
+              : 'Generando el enlace con nombre…'}
           </p>
           {shortUrl && shortCode && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
@@ -814,15 +823,15 @@ function MatchDetail() {
                     await revokeShortLink(shortCode);
                     setShortUrl('');
                     setShortCode('');
-                    say('Enlace corto revocado');
+                    say('Enlace revocado');
                   } catch {
-                    say('No se pudo revocar el enlace corto');
+                    say('No se pudo revocar el enlace');
                   } finally {
                     setShortBusy(false);
                   }
                 }}
-              >Revocar enlace corto</Button>
-              <span style={{ fontSize: 12, color: colors.muted, wordBreak: 'break-all' }}>Enlace largo: {shareUrl}</span>
+              >Revocar enlace</Button>
+              <span style={{ fontSize: 12, color: colors.muted, wordBreak: 'break-all' }}>Ficha de la partida: {shareUrl}</span>
             </div>
           )}
         </div>
@@ -833,7 +842,7 @@ function MatchDetail() {
           <div style={{ ...styles.card, marginTop: 14 }}>
             <h3 style={{ margin: '0 0 10px', color: colors.text }}>🪪 Enlace del formulario de identificación</h3>
             <div style={{ display: 'flex', gap: 8 }}>
-              <Input readOnly value={formShortUrl || identificationFormUrl(match.id)} style={{ ...styles.input, flex: 1, marginBottom: 0 }} onFocus={(e) => e.target.select()} />
+              <Input readOnly value={formShortUrl || identificationFormUrl(match)} style={{ ...styles.input, flex: 1, marginBottom: 0 }} onFocus={(e) => e.target.select()} />
               <Button
                 disabled={!formShortUrl}
                 onClick={() => { navigator.clipboard?.writeText(formShortUrl); say('Copiado'); }}
@@ -842,7 +851,7 @@ function MatchDetail() {
             <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.muted }}>
               {formShortUrl
                 ? 'Comparte este enlace en WhatsApp: cada jugador se identifica solo (username, ID, últimos 4, para qué se apunta y disponibilidad). Sin login, sin aprobación.'
-                : 'Generando el enlace corto… si no aparece, copia el enlace largo de abajo.'}
+                : 'Generando el enlace con nombre…'}
             </p>
             {formShortUrl && formShortCode && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
@@ -855,15 +864,15 @@ function MatchDetail() {
                       await revokeShortLink(formShortCode);
                       setFormShortUrl('');
                       setFormShortCode('');
-                      say('Enlace corto del formulario revocado');
+                      say('Enlace del formulario revocado');
                     } catch {
-                      say('No se pudo revocar el enlace corto');
+                      say('No se pudo revocar el enlace');
                     } finally {
                       setFormShortBusy(false);
                     }
                   }}
-                >Revocar enlace corto</Button>
-                <span style={{ fontSize: 12, color: colors.muted, wordBreak: 'break-all' }}>Enlace largo: {identificationFormUrl(match.id)}</span>
+                >Revocar enlace</Button>
+                <span style={{ fontSize: 12, color: colors.muted, wordBreak: 'break-all' }}>Formulario directo: {identificationFormUrl(match)}</span>
               </div>
             )}
           </div>

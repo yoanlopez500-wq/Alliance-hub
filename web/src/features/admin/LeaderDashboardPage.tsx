@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { playerPath } from '../../lib/slugs';
 import { publicDb, edgeCallAuthed } from '../../lib/api';
 import { colors } from '../../theme';
 import { formatDate } from '../../lib/format';
@@ -20,7 +21,7 @@ import { PANEL_ALIANZAS_URL } from '../../lib/publicAlliancePage';
 
 interface Alliance { id: string; name: string; tag: string | null; description: string | null; verification_status: string | null }
 interface MembershipReq { id: string; player_id: number; requested_at: string }
-interface Player { id: number; current_username: string }
+interface Player { id: number; slug: string | null; current_username: string }
 interface MemberStat { player: Player; kd: number; kills: number; deaths: number; games: number; score: number; membershipId?: string }
 interface Duel { id: string; name: string; status: string; created_at: string; max_players: number | null }
 interface Match { id: string; name: string; status: string; match_type: string; created_at: string; max_players: number | null }
@@ -244,7 +245,7 @@ function LeaderDashboard() {
       const membershipIdByPlayer: Record<number, string> = {};
       for (const m of memberships as { id: string; player_id: number }[]) membershipIdByPlayer[m.player_id] = m.id;
       const playerIds = (memberships as { player_id: number }[]).map((m) => m.player_id);
-      const { data: players } = await publicDb.from('players').select('id, current_username').in('id', playerIds);
+      const { data: players } = await publicDb.from('players').select('id, slug, current_username').in('id', playerIds);
       const stats = await loadValidStats(playerIds);
       const list: MemberStat[] = ((players as Player[]) || []).map((p) => {
         const s = stats[p.id] || { kills: 0, deaths: 0, games: 0 };
@@ -530,7 +531,7 @@ function LeaderDashboard() {
                   <span>{m.kills}K / {m.deaths}D</span>
                 </div>
                 <div className="ah-member-actions">
-                  <Link to={`/jugador/${m.player.id}`} title="Ver perfil" className="ah-member-action">👤 Perfil</Link>
+                  <Link to={playerPath(m.player)} title="Ver perfil" className="ah-member-action">👤 Perfil</Link>
                   <button onClick={() => setNoteMember(m)} title="Nota interna (privada, con registro)" className="ah-member-action">📝 Nota</button>
                   {blocked ? (
                     <span title={VERIFICATION_BLOCKED_MSG} className="ah-member-action" style={{ opacity: 0.45, cursor: 'not-allowed' }}>⚡ Strike 🔒</span>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { publicDb, getSessionToken } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
@@ -17,9 +17,13 @@ import { ResponsiblesCard } from '../match/MatchResponsibles';
 import DataTable from '../../components/DataTable';
 import Button from '../../components/Button';
 import Reveal from '../../components/Reveal';
+import ShareLinkButton from '../../components/ShareLinkButton';
+import { DuelCard } from '../../components/PublicDuels';
+import { duelSlug, fetchPublicDuels, type PublicDuel } from '../../lib/publicDuels';
+import { absoluteUrl, isUuid, matchPath, playerPath, slugSegment } from '../../lib/slugs';
 
 type Match = {
-  id: string; name: string; description: string | null; status: string;
+  id: string; slug: string | null; name: string; description: string | null; status: string;
   match_type: string | null; category: string | null; alliance_id: string | null;
   alliance_a_id: string | null; alliance_b_id: string | null;
   is_private: boolean; share_token: string | null; winners_declared: boolean;
@@ -40,9 +44,17 @@ type Alliance = { id: string; name: string; tag: string };
  * con desempate determinista.
  */
 export default function GamePage() {
-  const { id: matchId = '' } = useParams();
+  // La ruta acepta slug con nombre (/partidas/torneo-de-las-aguilas),
+  // el uuid viejo (redirige al slug) y el slug de un duelo público
+  // (/partidas/<retador>-vs-<oponente>).
+  const { id: param = '' } = useParams();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const shareToken = searchParams.get('token');
+  const urlToken = searchParams.get('token');
+  // El token de partida privada no se queda en la URL visible: al
+  // aterrizar se guarda en sessionStorage y se limpia de la barra.
+  const shareToken = urlToken
+    || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(`ah_token_${param}`) : null);
   const { session } = usePlayerSession();
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentScroll, setConsentScroll] = useState(false);
@@ -55,9 +67,20 @@ export default function GamePage() {
       regStatus: string | null; player: PlayerSanctionState | null;
     }; ruleBlocks: { heading: string; content: string }[];
       teams: Team[]; teamMembers: TeamMember[]; teamNames: Record<number, string>; teamRegs: number[];
-  } | { private: true }>(async () => {
-    const { data: match, error: e } = await publicDb.from('matches').select('id, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, game_password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams').eq('id', matchId).single();
-    if (e || !match) throw new Error('Partida no encontrada');
+  } | { private: true } | { duel: PublicDuel }>(async () => {
+    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, game_password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams';
+    const { data: match } = await publicDb.from('matches').select(cols)
+      .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
+      .maybeSingle();
+    if (!match) {
+      // ¿Es el slug de un duelo público entre alianzas?
+      if (!isUuid(param)) {
+        const duels = await fetchPublicDuels();
+        const duel = duels.find((d) => duelSlug(d) === param.toLowerCase());
+        if (duel) return { duel };
+      }
+      throw new Error('Partida no encontrada');
+    }
     const m = match as Match;
     if (m.is_private && m.share_token !== shareToken) return { private: true };
 
@@ -72,7 +95,7 @@ export default function GamePage() {
     let me = { regStatus: null as string | null, player: null as PlayerSanctionState | null };
     if (pid) {
       const [{ data: reg }, { data: player }] = await Promise.all([
-        publicDb.from('match_registrations').select('status').eq('match_id', matchId).eq('player_id', pid).maybeSingle(),
+        publicDb.from('match_registrations').select('status').eq('match_id', m.id).eq('player_id', pid).maybeSingle(),
         publicDb.from('players').select('status, banned_until, suspended_until, suspension_reason').eq('id', pid).maybeSingle(),
       ]);
       me = { regStatus: reg?.status ?? null, player: (player as PlayerSanctionState | null) ?? null };
@@ -114,12 +137,12 @@ export default function GamePage() {
     let teamRegs: number[] = [];
     if (cfg.use_teams) {
       const [{ data: t }, { data: tm }] = await Promise.all([
-        publicDb.from('match_teams').select('id, name, color, sort_order, max_members').eq('match_id', matchId).order('sort_order'),
-        publicDb.from('match_team_members').select('team_id, player_id').eq('match_id', matchId),
+        publicDb.from('match_teams').select('id, name, color, sort_order, max_members').eq('match_id', m.id).order('sort_order'),
+        publicDb.from('match_team_members').select('team_id, player_id').eq('match_id', m.id),
       ]);
       teams = (t as Team[] | null) ?? [];
       teamMembers = (tm as TeamMember[] | null) ?? [];
-      const { data: regs } = await publicDb.from('match_registrations').select('player_id').eq('match_id', matchId).in('status', ['confirmed', 'approved']);
+      const { data: regs } = await publicDb.from('match_registrations').select('player_id').eq('match_id', m.id).in('status', ['confirmed', 'approved']);
       teamRegs = ((regs as { player_id: number }[] | null) ?? []).map((r) => r.player_id);
       const ids = [...new Set([...teamMembers.map((x) => x.player_id), ...teamRegs])];
       if (ids.length) {
@@ -128,11 +151,47 @@ export default function GamePage() {
       }
     }
     return { match: m, alliances, me, ruleBlocks, teams, teamMembers, teamNames, teamRegs };
-  }, [matchId, session?.playerId]);
+  }, [param, session?.playerId]);
+
+  // Canonical: uuid viejo -> slug; token -> sessionStorage y fuera de la URL.
+  const loadedMatch = data && 'match' in data ? data.match : null;
+  useEffect(() => {
+    if (!loadedMatch) return;
+    if (urlToken) {
+      try {
+        sessionStorage.setItem(`ah_token_${loadedMatch.slug ?? loadedMatch.id}`, urlToken);
+        sessionStorage.setItem(`ah_token_${loadedMatch.id}`, urlToken);
+      } catch { /* noop */ }
+    }
+    const canonical = matchPath(loadedMatch);
+    if (param !== slugSegment(loadedMatch) || urlToken) {
+      navigate(canonical, { replace: true });
+    }
+  }, [loadedMatch, param, urlToken, navigate]);
 
   if (loading) return <Loader />;
   if (error) return <p style={{ color: colors.danger }}>{String(error)}</p>;
   if (!data) return null;
+  if ('duel' in data) {
+    const duel = data.duel;
+    return (
+      <div style={{ maxWidth: 720, margin: '0 auto' }}>
+        <p style={{ color: colors.muted, fontSize: 13, margin: '0 0 8px' }}>
+          <Link to="/partidas" style={{ color: colors.accent, fontWeight: 700, textDecoration: 'none' }}>
+            ← Partidas y duelos
+          </Link>
+        </p>
+        <h1 style={{ color: colors.text, margin: '0 0 16px', overflowWrap: 'anywhere' }}>
+          ⚔️ {duel.challenger_name} <span style={{ color: colors.accent }}>vs</span> {duel.opponent_name}
+        </h1>
+        <DuelCard duel={duel} highlighted />
+        <p style={{ color: colors.muted, fontSize: 13, marginTop: 16 }}>
+          Duelo entre alianzas confirmadas. La gestión (retar, responder,
+          alineación y resultado) vive en el Panel de Alianzas.
+        </p>
+      </div>
+    );
+  }
   if ('private' in data) {
     return (
       <div style={{ textAlign: 'center', padding: '48px 0' }}>
@@ -145,6 +204,7 @@ export default function GamePage() {
   }
 
   const { match: m, alliances, me, ruleBlocks, teams, teamMembers, teamNames, teamRegs } = data;
+  const matchId = m.id;
   const pid = session?.playerId ?? null;
   // Huella del documento de reglas: si el staff cambia las reglas de la partida,
   // el consentimiento previo queda invalidado y hay que re-aceptar.
@@ -157,13 +217,15 @@ export default function GamePage() {
   // Texto listo para copiar y pegar e invitar amigos por Discord/WhatsApp.
   const typeNames = new Map((matchTypesList ?? []).map((t) => [t.id, t.name]));
   async function shareMatch(match: Match, typeLabel: string | null | undefined) {
-    const regUrl = `${window.location.origin}/registro?match=${match.id}`;
+    const regUrl = match.is_private
+      ? null
+      : `${window.location.origin}/registro?match=${slugSegment(match)}`;
     const lines = [
       `⚔️ ${match.name} — AllianceHub`,
       typeLabel ? `Tipo: ${typeLabel}` : null,
       match.max_players ? `Máx. jugadores: ${match.max_players}` : null,
       match.description ? `\n${match.description}` : null,
-      `\nApúntate aquí: ${regUrl}`,
+      regUrl ? `\nApúntate aquí: ${regUrl}` : '\nPide el enlace de invitación al organizador.',
     ].filter(Boolean);
     const text = lines.join('\n');
     try {
@@ -221,7 +283,7 @@ export default function GamePage() {
             <Link to="/login"><Button>Identifícate para registrarte</Button></Link>
           )}
           {m.status === 'open' && !isRegistered && session && (
-            <Link to={`/registro?match=${m.id}`}><Button>Registrarme</Button></Link>
+            <Link to={`/registro?match=${slugSegment(m)}`}><Button>Registrarme</Button></Link>
           )}
           {confirmed && <span style={badgeStyle('rgba(76,175,80,0.15)', colors.success)}>✓ Registrado</span>}{' '}
           {me.regStatus === 'pending' && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')}>⏳ Esperando aprobacion</span>}
@@ -229,6 +291,11 @@ export default function GamePage() {
             <button onClick={() => shareMatch(m, typeNames.get(m.match_type ?? '') ?? m.match_type)} style={{ ...styles.btnGhost, marginLeft: 8 }}>
               {copied ? '✓ Copiado' : '📋 Copiar invitación'}
             </button>
+          )}
+          {!m.is_private && (
+            <span style={{ marginLeft: 8 }}>
+              <ShareLinkButton url={absoluteUrl(matchPath(m))} title={`${m.name} · AllianceHub`} label="🔗 Compartir partida" />
+            </span>
           )}
         </div>
       </Reveal>
@@ -343,7 +410,7 @@ function Winners({ matchId }: { matchId: string }) {
 }
 
 function Registrations({ matchId }: { matchId: string }) {
-  type Reg = { id: number; player_id: number; username?: string; nation?: string; registered_at: string };
+  type Reg = { id: number; player_id: number; username?: string; slug?: string | null; nation?: string; registered_at: string };
   const { data, loading } = useApi<Reg[]>(async () => {
     const { data: regs, error } = await publicDb.from('match_registrations')
       .select('player_id, nation, registered_at')
@@ -354,9 +421,9 @@ function Registrations({ matchId }: { matchId: string }) {
     // match_registrations no tiene username (ni FK a players): lookup en players como hace el v1.
     const ids = list.map((r) => r.player_id).filter(Boolean);
     if (ids.length === 0) return list;
-    const { data: players } = await publicDb.from('players').select('id, current_username').in('id', ids);
-    const names = new Map<number, string>(((players as { id: number; current_username: string }[] | null) ?? []).map((p) => [p.id, p.current_username]));
-    return list.map((r) => ({ ...r, username: names.get(r.player_id) }));
+    const { data: players } = await publicDb.from('players').select('id, current_username, slug').in('id', ids);
+    const byId = new Map(((players as { id: number; current_username: string; slug: string | null }[] | null) ?? []).map((p) => [p.id, p]));
+    return list.map((r) => ({ ...r, username: byId.get(r.player_id)?.current_username, slug: byId.get(r.player_id)?.slug ?? null }));
   }, [matchId]);
   if (loading || !data || data.length === 0) return null;
   return (
@@ -366,7 +433,7 @@ function Registrations({ matchId }: { matchId: string }) {
         <DataTable<Reg>
           rows={data}
           columns={[
-            { key: 'player', header: 'Jugador', render: (r) => <Link to={`/jugador/${r.player_id}`} style={{ color: colors.accent }}>{r.username || `Jugador ${r.player_id}`}</Link> },
+            { key: 'player', header: 'Jugador', render: (r) => <Link to={playerPath({ id: r.player_id, slug: r.slug })} style={{ color: colors.accent }}>{r.username || `Jugador ${r.player_id}`}</Link> },
             { key: 'nation', header: 'Nacion', render: (r) => <span style={{ color: colors.muted }}>{r.nation || '-'}</span> },
           ]}
         />
@@ -375,7 +442,7 @@ function Registrations({ matchId }: { matchId: string }) {
   );
 }
 
-type Result = { id: number; player_id: number; username?: string; nation?: string; kills: number; deaths: number; kd_ratio: number };
+type Result = { id: number; player_id: number; username?: string; slug?: string | null; nation?: string; kills: number; deaths: number; kd_ratio: number };
 
 function Results({ matchId, csvImported }: { matchId: string; csvImported: boolean }) {
   const { data, loading } = useAsyncResults(matchId, csvImported);
@@ -394,7 +461,7 @@ function Results({ matchId, csvImported }: { matchId: string; csvImported: boole
           columns={[
             { key: 'pos', header: '#', render: (r) => <PosCell row={r} rows={data} /> },
             { key: 'nation', header: 'Nacion', render: (r) => <span style={{ color: colors.muted }}>{r.nation || '-'}</span> },
-            { key: 'player', header: 'Jugador', render: (r) => <Link to={`/jugador/${r.player_id}`} style={{ color: colors.accent }}>{r.username}</Link> },
+            { key: 'player', header: 'Jugador', render: (r) => <Link to={playerPath({ id: r.player_id, slug: r.slug })} style={{ color: colors.accent }}>{r.username}</Link> },
             { key: 'kills', header: 'Bajas', render: (r) => <span style={{ color: colors.success, fontWeight: 700, display: 'block', textAlign: 'right' }}>{(r.kills || 0).toLocaleString()}</span> },
             { key: 'deaths', header: 'Muertes', render: (r) => <span style={{ color: colors.danger, display: 'block', textAlign: 'right' }}>{(r.deaths || 0).toLocaleString()}</span> },
             { key: 'kd', header: 'K/D', render: (r) => <span style={{ color: (r.kd_ratio || 0) >= 1 ? colors.success : '#ffd54f', fontWeight: 700, display: 'block', textAlign: 'right' }}>{r.kd_ratio || 0}</span> },
@@ -415,11 +482,10 @@ function useAsyncResults(matchId: string, csvImported: boolean) {
     const rows = ((results as Result[] | null) ?? []).map((r) => ({ ...r, id: r.player_id }));
     if (rows.length === 0) return [];
     const ids = [...new Set(rows.map((r) => r.player_id))];
-    const { data: players } = await publicDb.from('public_players_view').select('id, current_username').in('id', ids);
-    const names: Record<number, string> = {};
-    ((players as { id: number; current_username: string }[] | null) ?? []).forEach((p) => { names[p.id] = p.current_username; });
+    const { data: players } = await publicDb.from('public_players_view').select('id, current_username, slug').in('id', ids);
+    const byId = new Map(((players as { id: number; current_username: string; slug: string | null }[] | null) ?? []).map((p) => [p.id, p]));
     return rows
-      .map((r) => ({ ...r, username: names[r.player_id] || '?' }))
+      .map((r) => ({ ...r, username: byId.get(r.player_id)?.current_username || '?', slug: byId.get(r.player_id)?.slug ?? null }))
       .sort(compareMatchResults((r) => (r as Result).username || ''));
   }, [matchId, csvImported]);
 }
