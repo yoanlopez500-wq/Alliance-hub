@@ -11,10 +11,10 @@ import PartidasSection from './PartidasSection';
 const GUIA_URL = 'https://qkccyjegkgjzwoxytnqp.supabase.co/storage/v1/object/public/public-assets/guias/guia-lideres.pdf';
 
 const FEATURES = [
+  { icon: '⚔️', title: 'Duelos y Retos', desc: 'Prepara un equipo de 5 jugadores y desafia a otras alianzas. Matchmaking automatico y resultados verificados.' },
+  { icon: '🎯', title: 'Torneos y Partidas', desc: 'Partidas con reglas claras, sistema de strikes y auditoria post-partida. La competicion, en primer plano.' },
   { icon: '🏆', title: 'Rankings Globales', desc: 'Sistema de rankings basado en estadisticas reales de partidas. K/D ratio, partidas jugadas, victorias y mas.' },
-  { icon: '🏴', title: 'Gestiona tu Alianza', desc: 'Lidera tu alianza con herramientas exclusivas: miembros, rankings internos, partidas privadas y duelos.' },
-  { icon: '⚔️', title: 'Duelos de Alianzas', desc: 'Prepara un equipo de 5 jugadores y desafia a otras alianzas. Matchmaking automatico.' },
-  { icon: '🎯', title: 'Torneos Organizados', desc: 'Partidas con reglas claras, sistema de strikes y auditoria post-partida.' },
+  { icon: '🛡️', title: 'Pagina de tu Alianza', desc: 'Cada alianza confirmada tiene su pagina publica con enlace corto (alliancehub.app/a/tu-alianza) para reclutar y lucirse.' },
   { icon: '📥', title: 'Importa Resultados', desc: 'Importa estadisticas desde CSV de Supremacy 1914. Calculo automatico de rankings.' },
   { icon: '📱', title: 'App Web PWA', desc: 'Instala Alliance Hub en tu telefono. Funciona como app nativa.' },
 ];
@@ -126,12 +126,31 @@ export default function LandingPage() {
             {playerSession
               ? <Link to="/perfil" style={{ ...heroBtn, background: colors.accentGradient, color: '#fff' }}>🎮 Mi perfil</Link>
               : <Link to="/login" style={{ ...heroBtn, background: colors.accentGradient, color: '#fff' }}>🎮 Comenzar como Jugador</Link>}
-            <Link to="/novedades" style={{ ...heroBtn, border: '1px solid rgba(129,199,132,0.45)', background: 'rgba(129,199,132,0.10)', color: colors.success }}>🆕 Novedades Big Update</Link>
+            <Link to="/rankings" style={{ ...heroBtn, border: '1px solid rgba(255,213,79,0.5)', background: 'rgba(255,213,79,0.1)', color: colors.warning }}>🏆 Rankings</Link>
+            <Link to="/alianzas" style={{ ...heroBtn, border: `1px solid ${colors.border}`, background: 'rgba(255,255,255,0.04)', color: colors.text }}>🛡️ Alianzas</Link>
             <Link to="/lider/solicitud" style={{ ...heroBtn, border: `1px solid ${colors.border}`, background: 'rgba(255,255,255,0.04)', color: colors.text }}>🏅 Registrar mi Alianza</Link>
-            <a href={GUIA_URL} target="_blank" rel="noopener noreferrer" style={{ ...heroBtn, border: '1px solid rgba(255,213,79,0.5)', background: 'rgba(255,213,79,0.1)', color: colors.warning }}>📕 Guia para Lideres (PDF)</a>
-            <Link to="/rankings" style={{ ...heroBtn, border: `1px solid ${colors.border}`, background: 'rgba(255,255,255,0.04)', color: colors.text }}>🏆 Ver Rankings</Link>
+            <a href={GUIA_URL} target="_blank" rel="noopener noreferrer" style={{ ...heroBtn, border: `1px solid ${colors.border}`, background: 'rgba(255,255,255,0.04)', color: colors.text }}>📕 Guia para Lideres (PDF)</a>
           </div>
           <PushStatusChip />
+        </div>
+      </section>
+
+      {/* COMPETICION PROTAGONISTA: duelos/retos, torneos, rankings y
+          paginas de alianza en primer plano (movil primero, sin huecos). */}
+      <section aria-label="Competición" style={{ padding: '8px 16px 40px' }}>
+        <div style={{ maxWidth: 960, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+          {[
+            { to: '/partidas', icon: '⚔️', title: 'Duelos y retos', desc: 'Enfrenta a otra alianza y deja el resultado verificado.' },
+            { to: '/partidas', icon: '🎯', title: 'Torneos y partidas', desc: 'Partidas organizadas con reglas claras y auditoria.' },
+            { to: '/rankings', icon: '🏆', title: 'Rankings', desc: 'Quien manda en la comunidad, con estadisticas reales.' },
+            { to: '/alianzas', icon: '🛡️', title: 'Paginas de alianza', desc: 'Conoce a las alianzas y unete desde su pagina publica.' },
+          ].map((c) => (
+            <Link key={c.title} to={c.to} style={{ ...styles.card, textDecoration: 'none', display: 'block' }} className="ah-glow-hover">
+              <div style={{ fontSize: 30, marginBottom: 8 }}>{c.icon}</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: colors.text, marginBottom: 4 }}>{c.title}</div>
+              <p style={{ fontSize: 13, color: colors.muted, margin: 0, lineHeight: 1.55 }}>{c.desc}</p>
+            </Link>
+          ))}
         </div>
       </section>
 
@@ -191,7 +210,7 @@ export default function LandingPage() {
             <h2 style={{ fontSize: 28, color: colors.text, margin: '0 0 12px' }}>🏴 Para Alianzas</h2>
             <p style={{ color: colors.muted, margin: '0 0 20px' }}>Eres lider de alianza? Lleva tu comunidad al siguiente nivel.</p>
             <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 24px', display: 'grid', gap: 12 }}>
-              {['Panel exclusivo para gestionar miembros', 'Rankings internos de tu alianza', 'Sistema de duelos contra otras alianzas', 'Sistema de aprobacion de lideres'].map((item) => (
+              {['Pagina publica con enlace corto: alliancehub.app/a/tu-alianza', 'Duelos y retos contra otras alianzas, con resultados verificados', 'Rankings internos y globales de tu alianza', 'Censo e identificaciones en el Panel de Alianzas (AllianceHub no recopila numeros)'].map((item) => (
                 <li key={item} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, color: colors.muted, fontSize: 14 }}>
                   <span style={{ color: colors.success }}>✓</span>{item}
                 </li>

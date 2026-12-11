@@ -7,7 +7,7 @@ import { colors } from '../../theme';
 import Button from '../../components/Button';
 import { Select } from '../../components/Field';
 import Loader from '../../components/Loader';
-import AllianceIdentificationPanel from './AllianceIdentificationPanel';
+import PanelAlianzasCard from '../../components/PanelAlianzasCard';
 
 /**
  * OfficerAlliancePage — "Gestion de mi alianza" para oficiales/co-lideres.
@@ -277,9 +277,13 @@ export default function OfficerAlliancePage() {
         </div>
       )}
 
-      {isColeader && allianceId && (
-        <AllianceIdentificationPanel allianceId={allianceId} allianceName={alliance?.name ?? ''} />
-      )}
+      {/* Identificaciones y censo: en el Panel de Alianzas. Aqui, competicion. */}
+      {isColeader && allianceId && <PanelAlianzasCard />}
+      <nav aria-label="Competición" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+        <Link to="/partidas" style={{ ...card, textDecoration: 'none', color: colors.text, fontWeight: 700, fontSize: 14, flex: '1 1 180px', textAlign: 'center' }}>⚔️ Partidas y duelos</Link>
+        <Link to="/rankings" style={{ ...card, textDecoration: 'none', color: colors.text, fontWeight: 700, fontSize: 14, flex: '1 1 180px', textAlign: 'center' }}>🏆 Rankings</Link>
+        <Link to="/alianzas" style={{ ...card, textDecoration: 'none', color: colors.text, fontWeight: 700, fontSize: 14, flex: '1 1 180px', textAlign: 'center' }}>🛡️ Alianzas</Link>
+      </nav>
 
       {cmOpen && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }} onClick={() => setCmOpen(false)}>
