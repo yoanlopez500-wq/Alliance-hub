@@ -14,6 +14,7 @@ import Section from '../../components/Section';
 import { PrestigeBadgeList } from '../../components/PrestigeBadge';
 import type { PrestigeDefinition } from '../../lib/prestige';
 import { colors, styles } from '../../theme';
+import { fetchPublicSlugForAlliance } from '../../lib/publicAlliancePage';
 
 type Alliance = {
   id: string; name: string; tag: string; description: string | null;
@@ -61,6 +62,15 @@ export default function AlianzaPage() {
   useEffect(() => {
     fetchMe().then(setMe).catch(() => setMe(null));
   }, []);
+  // Pagina publica con slug vanity (/a/<slug>), si la alianza confirmada la tiene.
+  const [publicSlug, setPublicSlug] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicSlugForAlliance(id)
+      .then((slug) => { if (!cancelled) setPublicSlug(slug); })
+      .catch(() => { if (!cancelled) setPublicSlug(null); });
+    return () => { cancelled = true; };
+  }, [id]);
   const isOwnLeader = admin?.role === 'alliance_leader' && admin?.alliance_id === id;
   const isOwnColeader = me?.officerRole === 'co_leader' && me?.managedAllianceId === id;
   const isStaffOfThis = isStaffRole(admin?.role) && admin?.alliance_id === id;
@@ -235,6 +245,14 @@ export default function AlianzaPage() {
 
       {alliance.description && (
         <p style={{ color: colors.muted, marginTop: -8 }}>{alliance.description}</p>
+      )}
+
+      {publicSlug && (
+        <p style={{ margin: '0 0 16px', fontSize: 14 }}>
+          <Link to={`/a/${publicSlug}`} style={{ color: colors.accent, fontWeight: 800, textDecoration: 'none', overflowWrap: 'anywhere' }}>
+            🌐 Página pública: alliancehub.app/a/{publicSlug}
+          </Link>
+        </p>
       )}
 
       {similarName && similarId && (

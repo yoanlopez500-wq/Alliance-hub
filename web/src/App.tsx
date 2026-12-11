@@ -36,7 +36,8 @@ const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage')
 const RegisterPage = lazy(() => import('./features/register/RegisterPage'));
 const CreateMatchRequestPage = lazy(() => import('./features/match/CreateMatchRequestPage'));
 const MatchIdentificationForm = lazy(() => import('./features/match/MatchIdentificationForm'));
-const AllianceIdentificationForm = lazy(() => import('./features/alliance/AllianceIdentificationForm'));
+const PublicAlliancePage = lazy(() => import('./features/alliance/PublicAlliancePage'));
+const IdentificationMovedPage = lazy(() => import('./features/alliance/IdentificationMovedPage'));
 const CreatorsPage = lazy(() => import('./features/creators/CreatorsPage'));
 const AdminCreatorsPage = lazy(() => import('./features/admin/AdminCreatorsPage'));
 const RegisterLeaderPage = lazy(() => import('./features/register/RegisterLeaderPage'));
@@ -45,7 +46,6 @@ const RegisterOfficerPage = lazy(() => import('./features/register/RegisterOffic
 // Admin
 const MatchTypesPage = lazy(() => import('./features/admin/MatchTypesPage'));
 const AdminHomePage = lazy(() => import('./features/admin/AdminHomePage'));
-const AdminIdentificationsPage = lazy(() => import('./features/admin/AdminIdentificationsPage'));
 const AdminPlayersPage = lazy(() => import('./features/admin/AdminPlayersPage'));
 const AdminMatchDetailPage = lazy(() => import('./features/admin/AdminMatchDetailPage'));
 const AdminReviewCommitteePage = lazy(() => import('./features/admin/AdminReviewCommitteePage'));
@@ -178,6 +178,7 @@ const PUBLIC_TITLES: [RegExp, string][] = [
   [/^\/rankings$/, 'Rankings por bajas efectivas · AllianceHub'],
   [/^\/alianzas\/.+/, 'Alianza · AllianceHub'],
   [/^\/alianzas$/, 'Alianzas · AllianceHub'],
+  [/^\/a\/.+/, 'Página de alianza · AllianceHub'],
   [/^\/jugadores$/, 'Jugadores · AllianceHub'],
   [/^\/jugador\/.+/, 'Jugador · AllianceHub'],
   [/^\/reglas$/, 'Reglamento · AllianceHub'],
@@ -282,9 +283,9 @@ export default function App() {
   // trabaja con el panel; el logo vuelve a la vista publica).
   const commonLinks = activeMode === 'player' ? (
     <>
-      <NavLink to="/partidas" style={navStyle}>Partidas</NavLink>
-      <NavLink to="/rankings" style={navStyle}>Rankings</NavLink>
-      <NavLink to="/alianzas" style={navStyle}>Alianzas</NavLink>
+      <NavLink to="/partidas" style={navStyle}>⚔️ Partidas</NavLink>
+      <NavLink to="/rankings" style={navStyle}>🏆 Rankings</NavLink>
+      <NavLink to="/alianzas" style={navStyle}>🛡️ Alianzas</NavLink>
       <NavLink to="/creadores" style={navStyle}>Creadores</NavLink>
       <NavDropdown icon="ℹ️" label="Información" currentPath={location.pathname} items={[
         { to: '/info?tab=novedades', label: '🆕 Novedades' },
@@ -303,7 +304,7 @@ export default function App() {
           { to: '/mi-espacio', label: 'Mi Espacio' },
           { to: '/alianza/sanciones', label: 'Sanciones' },
         ] : []),
-        ...(isLeader ? [{ to: '/admin/leader-dashboard', label: 'Panel de líder' }, { to: '/admin/identificaciones', label: '🪪 Identificaciones' }] : []),
+        ...(isLeader ? [{ to: '/admin/leader-dashboard', label: '⚔️ Panel de líder' }] : []),
       ]} />
       <NavLink to="/perfil" style={navStyle}>🎮 Mi perfil</NavLink>
       <NavLink to="/reportar" style={navStyle}>Reportar</NavLink>
@@ -329,9 +330,19 @@ export default function App() {
         { to: '/info?tab=funciones', label: '🧭 Funciones' },
         { to: '/info?tab=reglas', label: '📜 Reglamento' },
       ]} />
+      <NavDropdown icon="🏆" label="Competición" currentPath={location.pathname} items={[
+        ...(isLeader ? [{ to: '/admin/leader-dashboard', label: '⚔️ Panel de líder (duelos y partidas)' }] : []),
+        ...(isStaff ? [
+          { to: '/admin/duel-manager', label: '⚔️ Duelos y retos' },
+          { to: '/admin/partidas', label: '🎮 Partidas y torneos' },
+          { to: '/admin/ligas', label: '🏆 Ligas' },
+          { to: '/admin/rankings', label: '📊 Rankings' },
+          { to: '/admin/certificaciones', label: '🏅 Certificaciones' },
+        ] : []),
+        { to: '/admin/prestigios', label: '⭐ Prestigios' },
+      ]} />
       <NavDropdown icon="🗂" label="Gestión" currentPath={location.pathname} items={[
         ...(isLeader ? [{ to: '/admin/leader-dashboard', label: 'Panel de líder' }] : []),
-        ...((isLeader || isStaff) ? [{ to: '/admin/identificaciones', label: '🪪 Identificaciones' }] : []),
         ...(isStaff ? [
           { to: '/admin/jugadores', label: 'Jugadores' },
           { to: '/admin/partidas', label: 'Partidas' },
@@ -357,15 +368,6 @@ export default function App() {
           { to: '/admin/chat', label: 'Chat' },
         ]} />
       )}
-      <NavDropdown icon="🏆" label="Competición" currentPath={location.pathname} items={[
-        ...(isStaff ? [
-          { to: '/admin/ligas', label: 'Ligas' },
-          { to: '/admin/duel-manager', label: 'Duelos' },
-          { to: '/admin/rankings', label: 'Rankings' },
-          { to: '/admin/certificaciones', label: 'Certificaciones' },
-        ] : []),
-        { to: '/admin/prestigios', label: 'Prestigios' },
-      ]} />
       {isStaff && (
         <NavDropdown icon="⚙️" label="Config" currentPath={location.pathname} items={[
           { to: '/admin/reglas', label: 'Editor de reglas' },
@@ -485,7 +487,8 @@ export default function App() {
           {/* ^ sin params que preservar; los de abajo usan RedirectKeepQuery */}
           <Route path="/alianzas" element={<AlianzasPage />} />
           <Route path="/alianzas/:id" element={<AlianzaPage />} />
-          <Route path="/alianzas/:id/identificacion" element={<AllianceIdentificationForm />} />
+          <Route path="/a/:slug" element={<PublicAlliancePage />} />
+          <Route path="/alianzas/:id/identificacion" element={<IdentificationMovedPage />} />
           <Route path="/alianza" element={<AlliancePanelPage />} />
           <Route path="/oficial/alianza" element={<OfficerAlliancePage />} />
           <Route path="/lider/solicitud" element={<ApplyLeaderPage />} />
@@ -536,7 +539,7 @@ export default function App() {
           <Route path="/admin/eventos-externos" element={<AdminExternalGamesPage />} />
           <Route path="/admin/chat" element={<AdminChatPage />} />
           <Route path="/admin/leader-dashboard" element={<LeaderDashboardPage />} />
-          <Route path="/admin/identificaciones" element={<AdminIdentificationsPage />} />
+          <Route path="/admin/identificaciones" element={<IdentificationMovedPage />} />
           {/* Alias en ingles: redirigen a las paginas unificadas. */}
           <Route path="/admin/games" element={<RedirectKeepQuery to="/admin/partidas" />} />
           <Route path="/admin/leagues" element={<AdminLeaguesPage />} />

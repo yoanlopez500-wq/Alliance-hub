@@ -433,11 +433,11 @@ function LeaderDashboard() {
   }
 
   const tabs = [
-    ['members', '👥 Miembros'],
-    ['requests', `📨 Solicitudes${requests && requests.length > 0 ? ` (${requests.length})` : ''}`],
-    ['rankings', '🏆 Ranking'],
     ['duels', '⚔️ Duelos'],
     ['matches', '🎮 Partidas'],
+    ['rankings', '🏆 Ranking'],
+    ['members', '👥 Miembros'],
+    ['requests', `📨 Solicitudes${requests && requests.length > 0 ? ` (${requests.length})` : ''}`],
   ] as [typeof tab, string][];
 
   return (
@@ -452,19 +452,27 @@ function LeaderDashboard() {
           </div>
         </div>
 
-        {/* Herramientas de la alianza: enlaces a las paginas de gestion. */}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
-          <Link to="/admin/identificaciones" style={{ ...cardStyle, textDecoration: 'none', color: colors.text, display: 'block', flex: '1 1 260px' }}>
-            <span style={{ fontSize: 14, fontWeight: 700 }}>🪪 Identificaciones</span>
-            <span style={{ fontSize: 12, color: colors.muted, display: 'block' }}>Formulario y lista de actividad: comparte el enlace en WhatsApp y cada miembro se identifica solo.</span>
-          </Link>
-          {/* Enlace en la misma pestaña (sin target=_blank) para que Android
-              pueda abrir la PWA instalada del Panel de Alianzas. */}
-          <a href="https://panel-de-alianzas.web.app" style={{ ...cardStyle, textDecoration: 'none', color: colors.text, display: 'block', flex: '1 1 260px' }}>
-            <span style={{ fontSize: 14, fontWeight: 700 }}>🦅 Panel de Alianzas</span>
-            <span style={{ fontSize: 12, color: colors.muted, display: 'block' }}>Censo, contactos y reclutamiento de tu alianza.</span>
-          </a>
+        {/* Competicion protagonista: duelos, partidas y ranking de la alianza.
+            El trabajo interno (censo, identificaciones, pagina publica) vive
+            en el Panel de Alianzas, con enlace discreto pero claro. */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          {([
+            ['duels', '⚔️ Duelos y retos', 'Reta a otra alianza y arma tu alineacion.'],
+            ['matches', '🎮 Partidas y torneos', 'Tus partidas y la de crear una nueva.'],
+            ['rankings', '🏆 Ranking de la alianza', 'Quien rinde mas en tu equipo.'],
+          ] as [typeof tab, string, string][]).map(([t, title, desc]) => (
+            <button key={t} onClick={() => setTab(t)} style={{ ...cardStyle, textAlign: 'left', color: colors.text, display: 'block', flex: '1 1 200px', cursor: 'pointer', font: 'inherit' }}>
+              <span style={{ fontSize: 15, fontWeight: 800 }}>{title}</span>
+              <span style={{ fontSize: 12, color: colors.muted, display: 'block', marginTop: 2 }}>{desc}</span>
+            </button>
+          ))}
         </div>
+        {/* Enlace en la misma pestaña (sin target=_blank) para que Android
+            pueda abrir la PWA instalada del Panel de Alianzas. */}
+        <a href="https://panel-de-alianzas.web.app" style={{ display: 'block', marginBottom: 20, fontSize: 13, color: colors.muted, textDecoration: 'none' }}>
+          🦅 <span style={{ fontWeight: 700, color: colors.text }}>Gestionar en Panel de Alianzas</span>
+          {' '}— censo, identificaciones y tu página pública.
+        </a>
 
         {blocked && !isStaff && (
           <div style={{
