@@ -458,6 +458,12 @@ function LeaderDashboard() {
             <span style={{ fontSize: 14, fontWeight: 700 }}>🪪 Identificaciones</span>
             <span style={{ fontSize: 12, color: colors.muted, display: 'block' }}>Formulario y lista de actividad: comparte el enlace en WhatsApp y cada miembro se identifica solo.</span>
           </Link>
+          {/* Enlace en la misma pestaña (sin target=_blank) para que Android
+              pueda abrir la PWA instalada del Panel de Alianzas. */}
+          <a href="https://panel-de-alianzas.web.app" style={{ ...cardStyle, textDecoration: 'none', color: colors.text, display: 'block', flex: '1 1 260px' }}>
+            <span style={{ fontSize: 14, fontWeight: 700 }}>🦅 Panel de Alianzas</span>
+            <span style={{ fontSize: 12, color: colors.muted, display: 'block' }}>Censo, contactos y reclutamiento de tu alianza.</span>
+          </a>
         </div>
 
         {blocked && !isStaff && (
