@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { colors, styles } from '../../theme';
+import PublicDuels from '../../components/PublicDuels';
 import {
   PANEL_ALIANZAS_URL,
   fetchPublicAlliancePage,
@@ -156,11 +157,14 @@ export default function PublicAlliancePage() {
         </div>
       </div>
 
+      {/* Fase C: duelos publicos de esta alianza (gestion en el Panel). */}
+      <PublicDuels slug={page.slug} />
+
       <CompetitionLinks />
 
       <p style={{ textAlign: 'center', marginTop: 20, fontSize: 12 }}>
         <a href={PANEL_ALIANZAS_URL} style={{ color: colors.muted }}>
-          ¿Gestionas esta alianza? Editar en Panel de Alianzas
+          ¿Gestionas esta alianza? Editar, retar y responder duelos en Panel de Alianzas
         </a>
       </p>
     </article>

@@ -11,6 +11,7 @@ import EmptyState from '../../components/EmptyState';
 import Reveal from '../../components/Reveal';
 import PushToggle from '../../components/PushToggle';
 import { VerificationBadge } from '../../components/Badge';
+import PublicDuels from '../../components/PublicDuels';
 
 type Match = {
   id: string; name: string; status: string; match_type: string | null;
@@ -172,6 +173,9 @@ export default function DashboardPage() {
           })}
         </div>
       </Reveal>
+      {/* Fase C: estado publico de duelos entre alianzas confirmadas;
+          la gestion vive en el Panel de Alianzas. */}
+      <div style={{ marginBottom: 28 }}><PublicDuels showEmpty /></div>
       {error && <p style={{ color: colors.danger }}>{error} <button onClick={reload} style={{ ...styles.btnGhost, marginLeft: 8 }}>Reintentar</button></p>}
       {loading && <Loader />}
       {!loading && filtered.length === 0 && externalVisible.length === 0 && eventsVisible.length === 0 && <EmptyState message="No hay partidas registradas" />}

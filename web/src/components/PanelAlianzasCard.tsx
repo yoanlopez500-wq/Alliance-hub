@@ -19,8 +19,9 @@ export default function PanelAlianzasCard() {
     >
       <span style={{ fontSize: 14, fontWeight: 700 }}>🦅 Gestionar en Panel de Alianzas</span>
       <span style={{ fontSize: 12, color: colors.muted, display: 'block', marginTop: 2 }}>
-        Censo, identificaciones de tu alianza y tu página pública se gestionan allí.
-        AllianceHub queda para la competición: partidas, duelos, retos y rankings.
+        Censo, identificaciones, página pública, duelos (retar, responder,
+        alineación, resultado) y strikes se gestionan allí. AllianceHub
+        queda para la competición pública: partidas, duelos y rankings.
       </span>
     </a>
   );
