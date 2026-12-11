@@ -1,6 +1,7 @@
 // publicAlliancePage.ts — página pública de alianza (Fase B).
 //
-// La página se edita en el Panel de Alianzas (panel-de-alianzas.web.app)
+// La página se edita en el Panel de Alianzas (panel.alliancehub.app;
+// panel-de-alianzas.web.app sigue funcionando como enlace alternativo)
 // y se muestra aquí, en la cara pública/competición: alliancehub.app/a/<slug>.
 // La RPC census_public_alliance_page solo devuelve campos públicos
 // (nombre, slug, descripción, imagen, mensaje, enlaces y la URL del
@@ -9,7 +10,7 @@
 
 import { publicDb } from './api';
 
-export const PANEL_ALIANZAS_URL = 'https://panel-de-alianzas.web.app';
+export const PANEL_ALIANZAS_URL = 'https://panel.alliancehub.app';
 
 export interface PublicPageLink {
   label: string;

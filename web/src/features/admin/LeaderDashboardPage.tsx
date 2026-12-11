@@ -16,6 +16,7 @@ import { uploadEvidenceFiles } from '../../lib/image';
 import PlayerNotes from '../../components/PlayerNotes';
 import { fetchAllRows, makeBayesScorer, compareBy, getSavedSortMode, saveSortMode, SORT_MODES, type SortMode } from '../../lib/ranking';
 import { fetchMatchTypes, internalTypeIdsCached, notInValue, useMatchTypes, selectableTypes, MatchTypeBadge } from '../../lib/matchTypes';
+import { PANEL_ALIANZAS_URL } from '../../lib/publicAlliancePage';
 
 interface Alliance { id: string; name: string; tag: string | null; description: string | null; verification_status: string | null }
 interface MembershipReq { id: string; player_id: number; requested_at: string }
@@ -469,7 +470,7 @@ function LeaderDashboard() {
         </div>
         {/* Enlace en la misma pestaña (sin target=_blank) para que Android
             pueda abrir la PWA instalada del Panel de Alianzas. */}
-        <a href="https://panel-de-alianzas.web.app" style={{ display: 'block', marginBottom: 20, fontSize: 13, color: colors.muted, textDecoration: 'none' }}>
+        <a href={PANEL_ALIANZAS_URL} style={{ display: 'block', marginBottom: 20, fontSize: 13, color: colors.muted, textDecoration: 'none' }}>
           🦅 <span style={{ fontWeight: 700, color: colors.text }}>Gestionar en Panel de Alianzas</span>
           {' '}— censo, identificaciones, página pública, duelos (retar, responder,
           alineación, resultado) y strikes.
