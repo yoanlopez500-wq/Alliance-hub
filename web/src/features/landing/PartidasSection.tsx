@@ -5,6 +5,7 @@ import { colors, styles } from '../../theme';
 import { STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
 import Reveal from '../../components/Reveal';
 import { VerificationBadge } from '../../components/Badge';
+import { matchPath } from '../../lib/slugs';
 
 // Seccion "Partidas" alta del landing: el nucleo de AllianceHub a la vista,
 // encima de las estadisticas. Dos fuentes:
@@ -17,6 +18,7 @@ import { VerificationBadge } from '../../components/Badge';
 
 interface Match {
   id: string;
+  slug: string | null;
   name: string;
   status: string;
   match_type: string | null;
@@ -31,6 +33,7 @@ interface Alliance { id: string; name: string; tag: string; verification_status:
 
 interface ExternalGame {
   id: string;
+  slug: string | null;
   title: string;
   subtitle: string;
   description: string;
@@ -81,12 +84,12 @@ export default function PartidasSection() {
       try {
         const [{ data: pub }, { data: als }, { data: ext }, { data: xrooms }, { data: evs }] = await Promise.all([
           publicDb.from('public_matches_view')
-            .select('id, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
+            .select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
             .order('created_at', { ascending: false })
             .limit(50),
           publicDb.from('alliances').select('id, name, tag, verification_status'),
           publicDb.from('external_games')
-            .select('id, title, subtitle, description, rules, image_url, contact_url, start_date, end_date')
+            .select('id, slug, title, subtitle, description, rules, image_url, contact_url, start_date, end_date')
             .eq('source', 'batallon')
             .order('start_date', { ascending: false })
             .limit(3),
@@ -156,7 +159,7 @@ export default function PartidasSection() {
                   {al ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>🏴 {al.tag} · {al.name} <VerificationBadge status={al.verification_status} /></div> : null}
                   <div style={{ flex: 1 }} />
                   {m.max_players ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 12 }}>👥 Hasta {m.max_players} jugadores</div> : null}
-                  <Link to={`/partidas/${m.id}`} style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
+                  <Link to={matchPath(m)} style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
                     Ver partida →
                   </Link>
                 </div>

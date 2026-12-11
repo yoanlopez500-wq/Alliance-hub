@@ -7,6 +7,7 @@ import Button from '../../components/Button';
 import { Input, TextArea, Select } from '../../components/Field';
 import { compressImage, IMAGE_KINDS } from '../../lib/image';
 import { styles, colors } from '../../theme';
+import { alliancePath } from '../../lib/slugs';
 
 type SpaceData = {
   alliance: { id: string; name: string; description: string | null; profile: any };
@@ -44,6 +45,11 @@ export default function MiEspacioPage({ allianceId }: { allianceId: string }) {
   const [discordStatus, setDiscordStatus] = useState<DiscordStatus | null>(null);
   const [linkCode, setLinkCode] = useState<{ code: string; expires_at: string } | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
+  const [allianceSlug, setAllianceSlug] = useState<string | null>(null);
+  useEffect(() => {
+    publicDb.from('alliances').select('slug').eq('id', allianceId).maybeSingle()
+      .then(({ data }) => setAllianceSlug((data as { slug: string | null } | null)?.slug ?? null), () => {});
+  }, [allianceId]);
 
   async function copyLinkCode() {
     if (!linkCode) return;
@@ -148,7 +154,7 @@ export default function MiEspacioPage({ allianceId }: { allianceId: string }) {
   return (
     <div>
       <h1 style={{ color: colors.text }}>Mi Espacio — {data.alliance.name}</h1>
-      <a href={`/alianzas/${allianceId}`} style={{ color: colors.info, fontSize: 14 }}>Ver página pública ↗</a>
+      <a href={alliancePath({ id: allianceId, slug: allianceSlug })} style={{ color: colors.info, fontSize: 14 }}>Ver página pública: alliancehub.app{alliancePath({ id: allianceId, slug: allianceSlug })} ↗</a>
       {msg && <p style={{ color: colors.info }}>{msg}</p>}
 
       <div style={{ display: 'flex', gap: 8, margin: '16px 0' }}>

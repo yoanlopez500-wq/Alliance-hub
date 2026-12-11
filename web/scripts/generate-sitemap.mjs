@@ -1,7 +1,8 @@
 /**
  * generate-sitemap.mjs — genera public/sitemap.xml en cada build.
  *
- * Rutas estaticas publicas + dinamicas reales (/partidas/:id y /alianzas/:id)
+ * Rutas estaticas publicas + dinamicas reales con nombre
+ * (/partidas/<slug> y /alianzas/<slug>; nada de uuid en el sitemap)
  * consultadas a Supabase en build time (una sola llamada, anon key publica).
  * Se ejecuta como prebuild: funciona igual en local (.env.local) que en
  * GitHub Actions (variables de entorno del workflow).
@@ -71,14 +72,14 @@ function toEntry(loc, lastmod, priority, changefreq) {
 const today = new Date().toISOString().slice(0, 10);
 
 const [matches, alliances] = await Promise.all([
-  fetchRows('matches', 'id,created_at'),
-  fetchRows('alliances', 'id,created_at'),
+  fetchRows('public_matches_view', 'slug,created_at'),
+  fetchRows('alliances', 'slug,created_at'),
 ]);
 
 const entries = [
   ...STATIC.map((s) => toEntry(BASE + s.path, today, s.priority, s.changefreq)),
-  ...matches.map((m) => toEntry(`${BASE}/partidas/${m.id}`, (m.created_at || '').slice(0, 10), '0.7', 'weekly')),
-  ...alliances.map((a) => toEntry(`${BASE}/alianzas/${a.id}`, (a.created_at || '').slice(0, 10), '0.7', 'weekly')),
+  ...matches.filter((m) => m.slug).map((m) => toEntry(`${BASE}/partidas/${m.slug}`, (m.created_at || '').slice(0, 10), '0.7', 'weekly')),
+  ...alliances.filter((a) => a.slug).map((a) => toEntry(`${BASE}/alianzas/${a.slug}`, (a.created_at || '').slice(0, 10), '0.7', 'weekly')),
 ];
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>

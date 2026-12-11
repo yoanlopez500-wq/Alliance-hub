@@ -7,19 +7,21 @@ import Badge from '../../components/Badge';
 import Loader from '../../components/Loader';
 import Section from '../../components/Section';
 import PushToggle from '../../components/PushToggle';
+import ShareLinkButton from '../../components/ShareLinkButton';
+import { absoluteUrl, matchPath, playerPath } from '../../lib/slugs';
 
 interface MyRegistration {
   id: string;
   status: string;
   registered_at: string;
-  match: { id: string; name: string; status: string; match_type: string } | null;
+  match: { id: string; slug: string | null; name: string; status: string; match_type: string } | null;
 }
 
 interface MembershipRow {
   id: string;
   alliance_id: string;
   status: string;
-  alliance: { id: string; name: string; tag: string | null } | null;
+  alliance: { id: string; slug: string | null; name: string; tag: string | null } | null;
 }
 
 const cardStyle: React.CSSProperties = { background: colors.cardAlt, border: `1px solid ${colors.border}`, borderRadius: 12, padding: 16 };
@@ -33,19 +35,25 @@ export default function MyProfilePage() {
   const [regs, setRegs] = useState<MyRegistration[] | null>(null);
   const [membership, setMembership] = useState<MembershipRow | null>(null);
   const [membershipChecked, setMembershipChecked] = useState(false);
+  const [mySlug, setMySlug] = useState<string | null>(null);
+  useEffect(() => {
+    if (!playerId) return;
+    publicDb.from('players').select('slug').eq('id', playerId).maybeSingle()
+      .then(({ data }) => setMySlug((data as { slug: string | null } | null)?.slug ?? null), () => {});
+  }, [playerId]);
 
   useEffect(() => {
     if (loading || !playerId) return;
     let cancelled = false;
     (async () => {
       const { data: regData } = await publicDb.from('match_registrations')
-        .select('id, status, registered_at, match:matches(id, name, status, match_type)')
+        .select('id, status, registered_at, match:matches(id, slug, name, status, match_type)')
         .eq('player_id', playerId)
         .order('registered_at', { ascending: false })
         .limit(20);
       if (!cancelled) setRegs((regData as unknown as MyRegistration[]) ?? []);
       const { data: memData } = await publicDb.from('alliance_memberships')
-        .select('id, alliance_id, status, alliance:alliances(id, name, tag)')
+        .select('id, alliance_id, status, alliance:alliances(id, slug, name, tag)')
         .eq('player_id', playerId)
         .order('requested_at', { ascending: false })
         .limit(1)
@@ -72,9 +80,17 @@ export default function MyProfilePage() {
             <strong style={{ color: colors.text, fontSize: 18 }}>{displayName}</strong>
             <p style={{ color: colors.muted, fontSize: 13, margin: '2px 0 0' }}>ID: {playerId}</p>
           </div>
-          <Link to={`/jugador/${playerId}`} style={{ color: colors.accent, fontSize: 13, fontWeight: 700 }}>
-            Ver perfil público →
-          </Link>
+          <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Link to={playerPath({ id: playerId ?? '', slug: mySlug })} style={{ color: colors.accent, fontSize: 13, fontWeight: 700 }}>
+              Ver perfil público →
+            </Link>
+            <ShareLinkButton
+              small
+              url={absoluteUrl(playerPath({ id: playerId ?? '', slug: mySlug }))}
+              title={`${displayName} · AllianceHub`}
+              label="🔗 Compartir mi perfil"
+            />
+          </span>
         </div>
         <p style={{ color: colors.muted, fontSize: 12, margin: '10px 0 0' }}>
           Tu identidad de jugador no lleva contraseña: en dispositivos nuevos entra de nuevo con tu ID y nombre.
@@ -92,7 +108,7 @@ export default function MyProfilePage() {
           activeRegs.map((r) => (
             <div key={r.id} style={{ ...cardStyle, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div style={{ flex: 1, minWidth: 160 }}>
-                <Link to={`/partidas/${r.match!.id}`} style={{ color: colors.text, fontWeight: 700 }}>{r.match!.name}</Link>
+                <Link to={matchPath(r.match!)} style={{ color: colors.text, fontWeight: 700 }}>{r.match!.name}</Link>
                 <p style={{ color: colors.muted, fontSize: 12, margin: '2px 0 0' }}>
                   Inscrito el {new Date(r.registered_at).toLocaleDateString('es-ES')}
                 </p>

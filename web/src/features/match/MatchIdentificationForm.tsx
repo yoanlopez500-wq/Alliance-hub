@@ -16,7 +16,7 @@
 // los devuelve NULL a quien no es staff ni manager de la partida).
 
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { publicDb } from '../../lib/api';
 import { getStoredPlayerName, usePlayerSession } from '../../lib/playerSession';
 import { colors } from '../../theme';
@@ -28,16 +28,19 @@ import {
   type IdentificationFormInput,
 } from '../../lib/matchIdentification';
 import IdentificationFormFields from './IdentificationFormFields';
+import { isUuid, matchIdentificationPath } from '../../lib/slugs';
 import MatchIdentificationRoster from './MatchIdentificationRoster';
 
 interface MatchInfo {
   id: string;
+  slug: string | null;
   name: string;
   identification_form_enabled: boolean;
 }
 
 export default function MatchIdentificationForm() {
-  const { id } = useParams();
+  const { id: param } = useParams();
+  const navigate = useNavigate();
   const { session } = usePlayerSession();
   const [match, setMatch] = useState<MatchInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,21 +54,26 @@ export default function MatchIdentificationForm() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!id) return;
+      if (!param) return;
+      // Acepta slug con nombre y el uuid viejo (redirige al slug).
       const { data } = await publicDb
         .from('matches')
-        .select('id, name, identification_form_enabled')
-        .eq('id', id)
+        .select('id, slug, name, identification_form_enabled')
+        .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
         .maybeSingle();
       if (!cancelled) {
-        setMatch((data as MatchInfo | null) ?? null);
+        const m = (data as MatchInfo | null) ?? null;
+        setMatch(m);
         setLoading(false);
+        if (m?.slug && param !== m.slug) {
+          navigate(matchIdentificationPath(m), { replace: true });
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [param, navigate]);
 
   // Si el jugador ya tiene sesion, prellenar ID y nombre (editable).
   useEffect(() => {
@@ -82,14 +90,14 @@ export default function MatchIdentificationForm() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const checked = validateIdentificationForm(form);
-    if (!checked.ok || !checked.value || !id) {
+    if (!checked.ok || !checked.value || !match) {
       setErrors(checked.errors);
       return;
     }
     setErrors([]);
     setSaving(true);
     try {
-      await submitMatchIdentification(id, checked.value);
+      await submitMatchIdentification(match.id, checked.value);
       setSent(true);
       setRosterKey((k) => k + 1);
     } catch (err) {

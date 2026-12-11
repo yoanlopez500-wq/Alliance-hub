@@ -6,10 +6,10 @@ import Loader from '../../components/Loader';
 
 /**
  * ShortLinkPage — ruta /j/:code.
- * Resuelve un enlace corto propio (alliancehub.app/j/XXXXXX) y redirige
- * al enlace largo de la partida, dentro de la app. Si el código no vale
- * (no existe, fue revocado o su partida ya no existe — los enlaces no
- * caducan), muestra el mensaje en español en vez de redirigir a ningún lado.
+ * Resuelve un enlace con nombre (alliancehub.app/j/<slug-de-la-partida>,
+ * o el código viejo de 6 caracteres) y redirige a la partida, dentro
+ * de la app. Si no vale (no existe, fue revocado o su partida ya no
+ * existe — los enlaces no caducan), muestra el mensaje en español.
  */
 export default function ShortLinkPage() {
   const { code = '' } = useParams();
@@ -55,7 +55,7 @@ export default function ShortLinkPage() {
       <h1 style={{ color: colors.text, margin: '0 0 8px' }}>Este enlace ya no funciona</h1>
       <p style={{ color: colors.muted, margin: '0 0 24px' }}>
         {state === 'invalid'
-          ? 'El enlace corto no existe, fue revocado o su partida ya no existe. Pídele a quien te lo pasó que te comparta uno nuevo.'
+          ? 'Este enlace no existe, fue revocado o su partida ya no existe. Pídele a quien te lo pasó que te comparta uno nuevo.'
           : 'No se pudo comprobar el enlace ahora mismo. Inténtalo de nuevo en un momento.'}
       </p>
       <Link to="/partidas" style={{ color: colors.accent, fontWeight: 700 }}>Ver partidas</Link>

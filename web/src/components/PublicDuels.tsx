@@ -10,10 +10,13 @@ import { Link } from 'react-router-dom';
 import { colors, styles } from '../theme';
 import { PANEL_ALIANZAS_URL } from '../lib/publicAlliancePage';
 import {
+  duelShareUrl,
+  duelSlug,
   fetchPublicDuels,
   PUBLIC_DUEL_STATUS_LABEL,
   type PublicDuel,
 } from '../lib/publicDuels';
+import ShareLinkButton from './ShareLinkButton';
 
 function AllianceName({ name, slug }: { name: string; slug: string | null }) {
   if (!slug) return <>{name}</>;
@@ -24,13 +27,19 @@ function AllianceName({ name, slug }: { name: string; slug: string | null }) {
   );
 }
 
-function DuelCard({ duel }: { duel: PublicDuel }) {
+export function DuelCard({ duel, highlighted = false }: { duel: PublicDuel; highlighted?: boolean }) {
   const date = duel.proposed_date
     ? new Date(`${duel.proposed_date}T12:00:00`).toLocaleDateString('es-ES',
         { day: 'numeric', month: 'short', year: 'numeric' })
     : null;
   return (
-    <article style={{ ...styles.card, overflowWrap: 'anywhere' }}>
+    <article style={{
+      ...styles.card, overflowWrap: 'anywhere',
+      ...(highlighted ? {
+        border: `1px solid ${colors.accent}`,
+        boxShadow: '0 0 24px rgba(255,143,0,0.25)',
+      } : null),
+    }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <h3 style={{ margin: 0, flex: '1 1 200px', fontSize: 16, color: colors.text }}>
           <AllianceName name={duel.challenger_name} slug={duel.challenger_slug} />
@@ -60,6 +69,29 @@ function DuelCard({ duel }: { duel: PublicDuel }) {
               </>}
         </p>
       )}
+      {(() => {
+        const shareUrl = duelShareUrl(duel);
+        const slug = duelSlug(duel);
+        if (!shareUrl) return null;
+        return (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
+            <ShareLinkButton
+              small
+              url={shareUrl}
+              title={`${duel.challenger_name} vs ${duel.opponent_name} · AllianceHub`}
+              label="🔗 Compartir duelo"
+            />
+            {slug && !highlighted && (
+              <Link to={`/partidas/${slug}`} style={{ color: colors.accent, fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>
+                Ver duelo →
+              </Link>
+            )}
+            <span style={{ color: colors.muted, fontSize: 12, overflowWrap: 'anywhere' }}>
+              alliancehub.app/partidas/{slug}
+            </span>
+          </div>
+        );
+      })()}
     </article>
   );
 }

@@ -6,11 +6,47 @@
 // El formulario por PARTIDA (/partidas/:id/identificacion) sigue aquí,
 // intacto. Los datos históricos no se borran: solo se retira la UI.
 
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { publicDb } from '../../lib/api';
+import { isUuid } from '../../lib/slugs';
 import { colors, styles } from '../../theme';
-import { PANEL_ALIANZAS_URL } from '../../lib/publicAlliancePage';
+import { PANEL_ALIANZAS_URL, fetchPublicAlliancePage, fetchPublicSlugForAlliance } from '../../lib/publicAlliancePage';
 
 export default function IdentificationMovedPage() {
+  // Enlace viejo por alianza (/alianzas/<uuid-o-slug>/identificacion,
+  // también vía /j/<código viejo>): si la alianza tiene página pública,
+  // se va directo a su formulario del Panel, que ya viene con nombre
+  // (panel.alliancehub.app/f/<slug-alianza>). form_url se usa tal cual
+  // lo devuelve la RPC census; aquí no se construye ninguna URL con token.
+  const { id: param } = useParams();
+  const [checking, setChecking] = useState(!!param);
+  useEffect(() => {
+    if (!param) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await publicDb.from('alliances').select('id')
+          .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
+          .maybeSingle();
+        const allianceId = (data as { id: string } | null)?.id;
+        const slug = allianceId ? await fetchPublicSlugForAlliance(allianceId) : null;
+        if (slug) {
+          const page = await fetchPublicAlliancePage(slug);
+          if (!cancelled && page?.status === 'ok'
+            && /^https:\/\/panel\.alliancehub\.app\//.test(page.form_url)) {
+            window.location.replace(page.form_url);
+            return;
+          }
+        }
+      } catch { /* queda la página informativa */ }
+      if (!cancelled) setChecking(false);
+    })();
+    return () => { cancelled = true; };
+  }, [param]);
+  if (checking) {
+    return <p style={{ color: colors.muted, textAlign: 'center', padding: '48px 0' }}>Abriendo el formulario de tu alianza…</p>;
+  }
   const chip: React.CSSProperties = {
     border: `1px solid ${colors.border}`, borderRadius: 20, padding: '9px 16px',
     color: colors.text, textDecoration: 'none', fontSize: 14, fontWeight: 700,

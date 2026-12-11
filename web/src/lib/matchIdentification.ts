@@ -17,6 +17,7 @@
 //   (partidas, bajas, muertes). Sin historial = NULLs.
 
 import { publicDb } from './api';
+import { matchIdentificationPath, type Sluggable } from './slugs';
 
 /** Para que se apunta el jugador (casillas del formulario). */
 export const IDENTIFICATION_SIGNUPS = [
@@ -167,9 +168,12 @@ export function kdOf(row: Pick<RosterRow, 'games_played' | 'total_kills' | 'tota
   return (row.total_kills ?? 0) / deaths;
 }
 
-/** Enlace del formulario de una partida (el que se acorta con /j/). */
-export function identificationFormUrl(matchId: string): string {
-  return `${window.location.origin}/partidas/${matchId}/identificacion`;
+/** Enlace del formulario de una partida, con nombre: /partidas/<slug>/identificacion. */
+export function identificationFormUrl(match: string | Sluggable): string {
+  const path = typeof match === 'string'
+    ? `/partidas/${match}/identificacion`
+    : matchIdentificationPath(match);
+  return `${typeof window !== 'undefined' ? window.location.origin : 'https://alliancehub.app'}${path}`;
 }
 
 /** Lista de la partida: la RPC oculta los ultimos 4 a quien no puede verlos. */

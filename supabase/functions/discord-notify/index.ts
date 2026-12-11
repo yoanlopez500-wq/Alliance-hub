@@ -432,8 +432,8 @@ Deno.serve(async (req: Request) => {
 
   // ----- Eventos de partida -----
   if (!match_id) return json({ error: 'match_id is required' }, 400)
-  const matches = (await db(`matches?id=eq.${match_id}&select=id,name,match_type,status,alliance_id,category,is_official`)) as {
-    id: string; name: string; match_type: string | null; status: string; alliance_id: string | null; category: string | null; is_official: boolean | null
+  const matches = (await db(`matches?id=eq.${match_id}&select=id,slug,name,match_type,status,alliance_id,category,is_official`)) as {
+    id: string; slug: string | null; name: string; match_type: string | null; status: string; alliance_id: string | null; category: string | null; is_official: boolean | null
   }[]
   const match = matches?.[0]
   if (!match) return json({ error: 'match not found' }, 404)
@@ -472,7 +472,7 @@ Deno.serve(async (req: Request) => {
     title = `📋 ${match.name}: ${match.status}`
     desc = 'Cambio de estado de la partida.'
   }
-  desc += `\n\n🔗 [Ver en AllianceHub](${SITE}/partidas/${match_id})`
+  desc += `\n\n🔗 [Ver en AllianceHub](${SITE}/partidas/${match.slug ?? match_id})`
 
   let posted = 0
   for (const t of targets) {
