@@ -457,7 +457,7 @@ function LeaderDashboard() {
             en el Panel de Alianzas, con enlace discreto pero claro. */}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
           {([
-            ['duels', '⚔️ Duelos y retos', 'Reta a otra alianza y arma tu alineacion.'],
+            ['duels', '⚔️ Duelos y retos', 'Estado publico aqui; retar, responder y alineacion en el Panel de Alianzas.'],
             ['matches', '🎮 Partidas y torneos', 'Tus partidas y la de crear una nueva.'],
             ['rankings', '🏆 Ranking de la alianza', 'Quien rinde mas en tu equipo.'],
           ] as [typeof tab, string, string][]).map(([t, title, desc]) => (
@@ -471,7 +471,8 @@ function LeaderDashboard() {
             pueda abrir la PWA instalada del Panel de Alianzas. */}
         <a href="https://panel-de-alianzas.web.app" style={{ display: 'block', marginBottom: 20, fontSize: 13, color: colors.muted, textDecoration: 'none' }}>
           🦅 <span style={{ fontWeight: 700, color: colors.text }}>Gestionar en Panel de Alianzas</span>
-          {' '}— censo, identificaciones y tu página pública.
+          {' '}— censo, identificaciones, página pública, duelos (retar, responder,
+          alineación, resultado) y strikes.
         </a>
 
         {blocked && !isStaff && (
