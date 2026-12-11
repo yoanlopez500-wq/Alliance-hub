@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// publicAlliancePage importa publicDb de ./api, que crea el cliente
+// Supabase al cargar: en tests no hay VITE_SUPABASE_URL, se mockea.
+vi.mock('./api', () => ({ publicDb: { rpc: vi.fn() } }));
 import { isValidSlug, safePageLinks } from './publicAlliancePage';
 
 describe('isValidSlug', () => {
