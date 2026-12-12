@@ -1,6 +1,7 @@
 // PublicAlliancePage.tsx — página pública de alianza: alliancehub.app/a/<slug>
 //
-// Cara pública de la alianza (Fase B): nombre, imagen, descripción, mensaje
+// Cara pública de la alianza (Fase B): banner de portada con el logo
+// de perfil superpuesto, nombre, descripción, mensaje
 // de reclutamiento y enlaces, editados por su líder en el Panel de
 // Alianzas. Botón al formulario del Panel (identificarse / unirse).
 // Slug antiguo (alias) redirige al actual. Slug inexistente o alianza sin
@@ -91,14 +92,33 @@ export default function PublicAlliancePage() {
   return (
     <article style={{ maxWidth: 640, margin: '0 auto' }}>
       <div style={{ ...styles.card, padding: 0, overflow: 'hidden' }}>
-        {page.image_url && (
+        {page.banner_url ? (
+          <img
+            src={page.banner_url}
+            alt=""
+            style={{ width: '100%', aspectRatio: '16 / 7', objectFit: 'cover', display: 'block' }}
+          />
+        ) : page.image_url ? (
           <img
             src={page.image_url}
             alt=""
             style={{ width: '100%', maxHeight: 320, objectFit: 'cover', display: 'block' }}
           />
-        )}
+        ) : null}
         <div style={{ padding: '20px 18px 24px' }}>
+          {page.banner_url && (page.logo_url ?? page.image_url) && (
+            <img
+              src={(page.logo_url ?? page.image_url) as string}
+              alt=""
+              style={{
+                width: 96, height: 96, objectFit: 'cover', display: 'block',
+                borderRadius: 20, marginTop: -68, marginBottom: 12,
+                border: `4px solid ${colors.bg}`,
+                background: '#0a0e27',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+              }}
+            />
+          )}
           <p style={{ margin: '0 0 4px', fontSize: 12, fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: colors.accent }}>
             Alianza · AllianceHub
           </p>

@@ -5,7 +5,8 @@
 // y se muestra aquí, en la cara pública/competición: alliancehub.app/a/<slug>.
 // La RPC census_public_alliance_page solo devuelve campos públicos
 // (nombre, slug, descripción, imagen, mensaje, enlaces y la URL del
-// formulario del Panel). AllianceHub no recopila números de teléfono:
+// formulario del Panel). Banner de portada + logo de perfil dan
+// personalidad (11 dic 2026). AllianceHub no recopila números:
 // el formulario de identificación por alianza vive en el Panel.
 
 import { publicDb } from './api';
@@ -19,7 +20,9 @@ export interface PublicPageLink {
 
 export type PublicAlliancePage =
   | { status: 'ok'; name: string; slug: string; description: string | null;
-      image_url: string | null; recruit_message: string | null;
+      image_url: string | null; logo_url?: string | null;
+      banner_url?: string | null; recruit_message: string | null;
+      recruiting?: boolean;
       links: PublicPageLink[]; form_url: string }
   | { status: 'unpublished'; name: string; slug: string }
   | { status: 'redirect'; slug: string };
