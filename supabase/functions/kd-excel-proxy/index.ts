@@ -45,12 +45,24 @@ const corsHeaders = {
 // L2 (3 dic 2026): CORS ya no es '*'. Solo estos origenes; el resto recibe
 // el origen por defecto (alliancehub.app) y el wrapper de Deno.serve lo ajusta
 // al origen de la peticion cuando esta en la lista.
+// 11 dic 2026: Tactics vive en Firebase Hosting (alliancehub-tactics.web.app)
+// y sus canales preview son alliancehub-tactics--<canal>.web.app; sin esos
+// origenes el navegador bloqueaba POST /sync desde el preview. La regex esta
+// acotada a ese sitio exacto, no es un comodin general de *.web.app.
 const ALLOWED_ORIGINS = [
   'https://alliancehub.app',
   'https://tactics.alliancehub.app',
+  'https://alliancehub-tactics.web.app',
   'http://localhost:5173',
   'http://localhost:3000',
 ];
+const ALLOWED_ORIGIN_PATTERNS = [
+  /^https:\/\/alliancehub-tactics--[a-z0-9-]+\.web\.app$/,
+];
+function isAllowedOrigin(origin: string): boolean {
+  return ALLOWED_ORIGINS.includes(origin)
+    || ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(origin));
+}
 
 const RATE_LIMIT_SECONDS = 15
 
@@ -546,6 +558,6 @@ Deno.serve(async (req: Request) => {
   }
   })();
   const origin = req.headers.get('origin');
-  if (origin && ALLOWED_ORIGINS.includes(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
+  if (origin && isAllowedOrigin(origin)) res.headers.set('Access-Control-Allow-Origin', origin);
   return res;
 });
