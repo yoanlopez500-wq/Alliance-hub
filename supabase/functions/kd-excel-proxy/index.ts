@@ -23,10 +23,13 @@ import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
 //   3) UNA llamada upstream: GET /games/sup/:gameId/snapshot (1 intento +
 //      1 reintento tras 10 s solo si falla por red). Si falla (429/403/5xx
 //      o red), NO se consume el dia: se intenta live_sync_release.
-//   4) parte el snapshot con splitSnapshot() y guarda con service role:
-//      publico -> live_game_syncs, admin (state 6) -> live_game_admin solo
-//      si trae algo no vacio. La contrasena (state 12) NO se guarda nunca,
-//      ni se registra en logs, ni se devuelve.
+//   4) parte el snapshot con splitSnapshot() (vista publica/admin) y
+//      sanitiza el crudo con sanitizeRawSnapshot() (TODO completo salvo
+//      contrasena, state 7 espias y claves *token*/*password*). Guarda
+//      TODO de forma atomica con la RPC save_live_sync (solo
+//      service_role): raw privado + publico + admin (state 6) +
+//      periodico acumulado deduplicado + stats diarias por nacion.
+//      La contrasena NO se guarda nunca, ni se registra, ni se devuelve.
 //   5) responde 200 { ok, game_id, game_day, synced_at, nextSyncAt,
 //      endOfGame }. Nunca devuelve el payload ni el snapshot.
 //
@@ -133,7 +136,10 @@ function stripPasswordDeep(value: unknown): unknown {
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k === 'password') continue
+      const lk = k.toLowerCase()
+      // Contrasena de partida y tokens de sesion: nunca se guardan ni
+      // se devuelven, en ningun estado ni a ninguna profundidad.
+      if (lk.includes('password') || lk.includes('token')) continue
       out[k] = stripPasswordDeep(v)
     }
     return out
@@ -141,11 +147,24 @@ function stripPasswordDeep(value: unknown): unknown {
   return value
 }
 
-function isNonEmpty(value: unknown): boolean {
-  if (value == null) return false
-  if (Array.isArray(value)) return value.length > 0
-  if (typeof value === 'object') return Object.keys(value as Record<string, unknown>).length > 0
-  return true
+// Snapshot crudo listo para guardar (regla Yoan 12 dic 2026: guardar
+// todo sin recortar, mostrar filtrado). Unicas excepciones duras:
+// contrasena y tokens (stripPasswordDeep) y state 7 (espias: no se
+// guarda ni para admin). El resto de estados y campos va COMPLETO a
+// live_game_snapshots_raw (privado, solo staff admin/superadmin).
+export function sanitizeRawSnapshot(data: unknown): Record<string, unknown> {
+  const clean = stripPasswordDeep(data ?? {}) as Record<string, unknown>
+  const dropSpies = (holder: unknown) => {
+    if (holder && typeof holder === 'object') {
+      const states = (holder as Record<string, unknown>)['states']
+      if (states && typeof states === 'object') {
+        delete (states as Record<string, unknown>)['7']
+      }
+    }
+  }
+  dropSpies(clean)
+  dropSpies(clean['data'])
+  return clean
 }
 
 // Parte el snapshot en { public, admin } segun la lista blanca del plan §3:
@@ -359,8 +378,13 @@ async function handleSync(
     })
   }
 
-  // 4) Partir y guardar. La contrasena ya esta fuera (splitSnapshot).
+  // 4) Partir, sanitizar el crudo y guardar TODO atomico (RPC
+  //    save_live_sync, solo service_role): raw privado + publico +
+  //    admin + periodico acumulado + stats diarias. Si la RPC falla,
+  //    no queda nada a medias y se libera el freno (el fallo no
+  //    consume el dia).
   const { public: pub, admin: adm } = splitSnapshot(snap.data)
+  const raw = sanitizeRawSnapshot(snap.data)
   const s12 = (pub['12'] ?? {}) as Record<string, unknown>
   const gameDay = typeof s12.dayOfGame === 'number' ? s12.dayOfGame : 0
   const scenario = s12.scenarioID !== undefined && s12.scenarioID !== null ? String(s12.scenarioID) : ''
@@ -371,36 +395,27 @@ async function handleSync(
   const syncedByGameId = typeof body.synced_by_game_id === 'string' ? body.synced_by_game_id : ''
   const syncedByName = typeof body.synced_by_name === 'string' ? body.synced_by_name : ''
 
-  const { error: insErr } = await cfg.from('live_game_syncs').upsert({
-    game_id: gameId,
-    sync_date: syncDate,
-    game_day: gameDay,
-    scenario,
-    map_slug: mapSlug,
-    synced_at: syncedAt,
-    synced_by_game_id: syncedByGameId,
-    synced_by_name: syncedByName,
-    payload: pub,
-  }, { onConflict: 'game_id,sync_date' })
-  if (insErr) {
+  const { data: saved, error: saveErr } = await cfg.rpc('save_live_sync', {
+    p_game_id: gameId,
+    p_sync_date: syncDate,
+    p_game_day: gameDay,
+    p_scenario: scenario,
+    p_map_slug: mapSlug,
+    p_synced_at: syncedAt,
+    p_synced_by_game_id: syncedByGameId,
+    p_synced_by_name: syncedByName,
+    p_public_payload: pub,
+    p_admin_payload: adm,
+    p_raw_payload: raw,
+  })
+  if (saveErr) {
     await releaseLiveSync(cfg, gameId)
-    return jsonResponse(500, { error: `live_game_syncs insert failed: ${insErr.message}` })
+    return jsonResponse(500, { error: `save_live_sync failed: ${saveErr.message}` })
   }
-
-  // Admin: solo si el state 6 trae algo no vacio (en partida terminada
-  // viene vacio y no se guarda nada).
-  const s6 = adm['6'] as { armies?: unknown; bombardments?: unknown } | undefined
-  if (s6 && (isNonEmpty(s6.armies) || isNonEmpty(s6.bombardments))) {
-    const { error: admErr } = await cfg.from('live_game_admin').upsert({
-      game_id: gameId,
-      sync_date: syncDate,
-      payload: adm,
-    }, { onConflict: 'game_id,sync_date' })
-    if (admErr) {
-      // La sync publica ya quedo guardada: el trabajo principal tuvo
-      // exito y el dia queda consumido; solo se registra el fallo admin.
-      console.error('live_game_admin insert failed:', admErr.message)
-    }
+  const savedInfo = (saved ?? {}) as {
+    statesPresent?: string[]
+    newspaper?: { articles?: number; newsArticles?: number }
+    dailyStats?: number
   }
 
   const { nextSyncAt } = nextSyncAtUTC()
@@ -411,6 +426,9 @@ async function handleSync(
     synced_at: syncedAt,
     nextSyncAt,
     endOfGame,
+    states_present: savedInfo.statesPresent ?? [],
+    newspaper: savedInfo.newspaper ?? null,
+    daily_stats: savedInfo.dailyStats ?? null,
   })
 }
 
