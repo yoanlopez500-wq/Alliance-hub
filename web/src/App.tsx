@@ -217,6 +217,47 @@ function applySeo(pathname: string) {
   robots.setAttribute('content', privateRoute ? 'noindex, nofollow' : 'index, follow');
 }
 
+
+/* ---------------- Pie de pagina: soporte ---------------- */
+// Global (todas las paginas, tambien sin sesion): el menu superior ya va
+// cargado en movil, asi que el contacto vive abajo, facil de encontrar
+// sin estorbar el flujo principal.
+const SOPORTE_EMAIL = 'contacto@alliancehub.app';
+
+function SoporteFooter() {
+  const [copiado, setCopiado] = useState(false);
+  const copiar = () => {
+    try {
+      void navigator.clipboard.writeText(SOPORTE_EMAIL).then(() => {
+        setCopiado(true);
+        window.setTimeout(() => setCopiado(false), 2000);
+      }).catch(() => { /* el correo sigue visible para copiarlo a mano */ });
+    } catch { /* idem */ }
+  };
+  return (
+    <footer style={{ borderTop: `1px solid ${colors.border}`, marginTop: 24 }}>
+      <div style={{
+        maxWidth: 1080, margin: '0 auto', padding: '20px 16px 28px',
+        display: 'flex', flexWrap: 'wrap', gap: '8px 12px',
+        alignItems: 'center', justifyContent: 'center', textAlign: 'center',
+        color: colors.muted, fontSize: 14,
+      }}>
+        <strong style={{ color: colors.text }}>✉️ Soporte</strong>
+        <span>¿Necesitas ayuda? Escríbenos a</span>
+        <a href={`mailto:${SOPORTE_EMAIL}`} style={{
+          color: colors.accent, fontWeight: 700, textDecoration: 'none',
+          overflowWrap: 'anywhere',
+        }}>{SOPORTE_EMAIL}</a>
+        <button onClick={copiar} aria-label="Copiar correo de soporte" style={{
+          background: 'transparent', color: colors.muted,
+          border: `1px solid ${colors.border}`, borderRadius: 20,
+          padding: '5px 12px', cursor: 'pointer', fontSize: 13,
+        }}>{copiado ? 'Copiado ✓' : 'Copiar'}</button>
+      </div>
+    </footer>
+  );
+}
+
 export default function App() {
   const { data: me, loading: meLoading, error: meError, reload } = useApi<Me>(() => serverApi.get('/me'), []);
   const location = useLocation();
@@ -555,6 +596,7 @@ export default function App() {
         </Suspense>
         </Reveal>
       </main>
+      <SoporteFooter />
     </div>
   );
 }
