@@ -16,6 +16,7 @@ const AlianzasPage = lazy(() => import('./features/alliance/AlianzasPage'));
 const AlliancePanelPage = lazy(() => import('./features/alliance/AlliancePanelPage'));
 const MiEspacioPage = lazy(() => import('./features/alliance/MiEspacioPage'));
 const LoginPage = lazy(() => import('./features/auth/LoginPage'));
+const EntryCodePage = lazy(() => import('./features/auth/EntryCodePage'));
 const AccountPage = lazy(() => import('./features/account/AccountPage'));
 const LandingPage = lazy(() => import('./features/landing/LandingPage'));
 const NovedadesPage = lazy(() => import('./features/changelog/NovedadesPage'));
@@ -215,47 +216,6 @@ function applySeo(pathname: string) {
     document.head.appendChild(robots);
   }
   robots.setAttribute('content', privateRoute ? 'noindex, nofollow' : 'index, follow');
-}
-
-
-/* ---------------- Pie de pagina: soporte ---------------- */
-// Global (todas las paginas, tambien sin sesion): el menu superior ya va
-// cargado en movil, asi que el contacto vive abajo, facil de encontrar
-// sin estorbar el flujo principal.
-const SOPORTE_EMAIL = 'contacto@alliancehub.app';
-
-function SoporteFooter() {
-  const [copiado, setCopiado] = useState(false);
-  const copiar = () => {
-    try {
-      void navigator.clipboard.writeText(SOPORTE_EMAIL).then(() => {
-        setCopiado(true);
-        window.setTimeout(() => setCopiado(false), 2000);
-      }).catch(() => { /* el correo sigue visible para copiarlo a mano */ });
-    } catch { /* idem */ }
-  };
-  return (
-    <footer style={{ borderTop: `1px solid ${colors.border}`, marginTop: 24 }}>
-      <div style={{
-        maxWidth: 1080, margin: '0 auto', padding: '20px 16px 28px',
-        display: 'flex', flexWrap: 'wrap', gap: '8px 12px',
-        alignItems: 'center', justifyContent: 'center', textAlign: 'center',
-        color: colors.muted, fontSize: 14,
-      }}>
-        <strong style={{ color: colors.text }}>✉️ Soporte</strong>
-        <span>¿Necesitas ayuda? Escríbenos a</span>
-        <a href={`mailto:${SOPORTE_EMAIL}`} style={{
-          color: colors.accent, fontWeight: 700, textDecoration: 'none',
-          overflowWrap: 'anywhere',
-        }}>{SOPORTE_EMAIL}</a>
-        <button onClick={copiar} aria-label="Copiar correo de soporte" style={{
-          background: 'transparent', color: colors.muted,
-          border: `1px solid ${colors.border}`, borderRadius: 20,
-          padding: '5px 12px', cursor: 'pointer', fontSize: 13,
-        }}>{copiado ? 'Copiado ✓' : 'Copiar'}</button>
-      </div>
-    </footer>
-  );
 }
 
 export default function App() {
@@ -511,6 +471,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/entrar" element={<EntryCodePage />} />
           <Route path="/partidas" element={<DashboardPage />} />
           <Route path="/partidas/nueva" element={<CreateMatchRequestPage />} />
           <Route path="/partidas/:id" element={<GamePage />} />
@@ -596,7 +557,6 @@ export default function App() {
         </Suspense>
         </Reveal>
       </main>
-      <SoporteFooter />
     </div>
   );
 }

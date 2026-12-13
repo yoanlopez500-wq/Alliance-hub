@@ -9,7 +9,6 @@ export interface Responsible {
   role: string;
   tag: string | null;
   contact_discord: string | null;
-  contact_phone: string | null;
   contact_email: string | null;
 }
 
@@ -29,12 +28,12 @@ const ROLE_LABELS: Record<string, string> = {
 
 export async function loadResponsibles(matchId: string): Promise<Responsible[]> {
   const { data } = await publicDb.from('match_responsibles')
-    .select('admin_user_id, contact_discord, contact_phone, contact_email, admin_users!inner(display_name, role, alliance_id)')
+    .select('admin_user_id, contact_discord, contact_email, admin_users!inner(display_name, role, alliance_id)')
     .eq('match_id', matchId)
     .order('sort_order');
   const rows = (data as {
     admin_user_id: string;
-    contact_discord: string | null; contact_phone: string | null; contact_email: string | null;
+    contact_discord: string | null; contact_email: string | null;
     admin_users: { display_name: string | null; role: string; alliance_id: string | null } | { display_name: string | null; role: string; alliance_id: string | null }[];
   }[] | null) ?? [];
   const allianceIds = [...new Set(rows.map((r) => (Array.isArray(r.admin_users) ? r.admin_users[0] : r.admin_users).alliance_id).filter(Boolean))] as string[];
@@ -50,7 +49,7 @@ export async function loadResponsibles(matchId: string): Promise<Responsible[]> 
       display_name: au.display_name,
       role: au.role,
       tag: au.alliance_id ? (tags[au.alliance_id] ?? null) : null,
-      contact_discord: r.contact_discord, contact_phone: r.contact_phone, contact_email: r.contact_email,
+      contact_discord: r.contact_discord, contact_email: r.contact_email,
     };
   });
 }
@@ -84,13 +83,10 @@ export function ResponsiblesCard({ matchId }: { matchId: string }) {
                 title="Copiar usuario de Discord"
               >🎮 {r.contact_discord}</button>
             )}
-            {r.contact_phone && (
-              <a href={'tel:' + r.contact_phone.replace(/\s/g, '')} style={{ ...chip, borderColor: colors.success, color: colors.success, textDecoration: 'none' }} title="Llamar">📞 {r.contact_phone}</a>
-            )}
             {r.contact_email && (
               <a href={'mailto:' + r.contact_email} style={{ ...chip, borderColor: colors.warning, color: colors.warning, textDecoration: 'none' }} title="Enviar correo">✉️ {r.contact_email}</a>
             )}
-            {!r.contact_discord && !r.contact_phone && !r.contact_email && (
+            {!r.contact_discord && !r.contact_email && (
               <span style={{ fontSize: 12, color: colors.muted }}>Sin contactos alternativos.</span>
             )}
           </div>
@@ -111,7 +107,7 @@ const chip: CSSProperties = {
  */
 export function ResponsiblesManager({ matchId, onSaved }: { matchId: string; onSaved?: (msg: string) => void }) {
   const [staff, setStaff] = useState<StaffUser[]>([]);
-  const [picked, setPicked] = useState<Record<string, { discord: string; phone: string; email: string }>>({});
+  const [picked, setPicked] = useState<Record<string, { discord: string; email: string }>>({});
   const [busy, setBusy] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
@@ -131,8 +127,8 @@ export function ResponsiblesManager({ matchId, onSaved }: { matchId: string; onS
       ((alli as { id: string; tag: string }[] | null) ?? []).forEach((a) => { tags[a.id] = a.tag; });
     }
     setStaff(rows.map((r) => ({ id: r.id, display_name: r.display_name, role: r.role, tag: r.alliance_id ? (tags[r.alliance_id] ?? null) : null })));
-    const map: Record<string, { discord: string; phone: string; email: string }> = {};
-    current.forEach((c) => { map[c.admin_user_id] = { discord: c.contact_discord ?? '', phone: c.contact_phone ?? '', email: c.contact_email ?? '' }; });
+    const map: Record<string, { discord: string; email: string }> = {};
+    current.forEach((c) => { map[c.admin_user_id] = { discord: c.contact_discord ?? '', email: c.contact_email ?? '' }; });
     setPicked(map);
   }, [matchId]);
 
@@ -142,7 +138,7 @@ export function ResponsiblesManager({ matchId, onSaved }: { matchId: string; onS
     setPicked((p) => {
       const next = { ...p };
       if (next[id]) delete next[id];
-      else next[id] = { discord: '', phone: '', email: '' };
+      else next[id] = { discord: '', email: '' };
       return next;
     });
   }
@@ -162,7 +158,7 @@ export function ResponsiblesManager({ matchId, onSaved }: { matchId: string; onS
       const [id, c] = entries[i];
       const { error } = await publicDb.from('match_responsibles').upsert({
         match_id: matchId, admin_user_id: id,
-        contact_discord: c.discord || null, contact_phone: c.phone || null, contact_email: c.email || null,
+        contact_discord: c.discord || null, contact_email: c.email || null,
         sort_order: i,
       });
       if (error) errorMsg = error.message;
@@ -178,7 +174,7 @@ export function ResponsiblesManager({ matchId, onSaved }: { matchId: string; onS
     <div style={{ marginTop: 12, borderTop: `1px dashed ${colors.border}`, paddingTop: 12 }}>
       <p style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: colors.text }}>👤 Responsables de la partida</p>
       <p style={{ margin: '0 0 10px', fontSize: 12, color: colors.muted }}>
-        Marca quién gestiona esta partida y qué contactos alternativos (Discord, teléfono, correo) verán los jugadores.
+        Marca quién gestiona esta partida y qué contactos alternativos (Discord o correo). Nunca pongas números de teléfono: en AllianceHub no se guardan teléfonos completos verán los jugadores.
       </p>
       {staff.map((u) => {
         const sel = picked[u.id];
@@ -195,8 +191,6 @@ export function ResponsiblesManager({ matchId, onSaved }: { matchId: string; onS
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 6, marginTop: 8 }}>
                 <input value={sel.discord} onChange={(e) => setPicked((p) => ({ ...p, [u.id]: { ...p[u.id], discord: e.target.value } }))}
                   placeholder="Discord (usuario#0000 o @usuario)" style={{ ...styles.input, marginBottom: 0, fontSize: 12 }} />
-                <input value={sel.phone} onChange={(e) => setPicked((p) => ({ ...p, [u.id]: { ...p[u.id], phone: e.target.value } }))}
-                  placeholder="Teléfono (opcional)" style={{ ...styles.input, marginBottom: 0, fontSize: 12 }} />
                 <input value={sel.email} onChange={(e) => setPicked((p) => ({ ...p, [u.id]: { ...p[u.id], email: e.target.value } }))}
                   placeholder="Correo (opcional)" style={{ ...styles.input, marginBottom: 0, fontSize: 12 }} />
               </div>
