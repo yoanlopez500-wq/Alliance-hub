@@ -39,7 +39,17 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     body: <p>Los enlaces de "Unirse a la partida" apuntan al sitio web oficial del juego (supremacy1914.es / supremacy1914.com). Al seguirlos, el usuario abandona Alliance Hub y queda sujeto a los terminos y politicas de Bytro Labs.</p>,
   },
   {
-    title: '5. Contacto',
+    title: '5. Privacidad y Analytics',
+    body: (
+      <>
+        <p>AllianceHub, Tactics y el Panel de Alianzas usan <strong>Google Analytics</strong> para contar visitas y ver que pantallas se utilizan, con el fin de mejorar las aplicaciones. Se miden visitas, pantallas abiertas, pais aproximado, tipo de dispositivo y eventos agregados (por ejemplo, cuantos formularios de reclutamiento se envian).</p>
+        <p><strong>No se recogen nombres, correos ni telefonos</strong> mediante Analytics, ni el contenido de partidas o mensajes. En el Panel solo se cuentan pantallas; los numeros de telefono del censo nunca salen del Panel ni se comparten con Google.</p>
+        <p>Analytics permanece <strong>desactivado hasta que aceptas</strong> en el banner de privacidad. Tu eleccion se guarda en una cookie del dominio alliancehub.app y vale para las tres aplicaciones; puedes cambiarla en cualquier momento desde el enlace «Privacidad y Analytics» del pie de pagina. Los datos los procesa Google segun su politica de privacidad.</p>
+      </>
+    ),
+  },
+  {
+    title: '6. Contacto',
     body: <p>Si representas a Bytro Labs o Stillfront Group y tienes cualquier observacion sobre este proyecto, o si eres jugador y tienes dudas sobre el tratamiento de tus datos, escribenos a <a href="mailto:admin@alliancehub.app" style={{ color: colors.accent }}>admin@alliancehub.app</a>.</p>,
   },
 ];
@@ -50,7 +60,7 @@ export default function AvisoLegalPage() {
     <div style={{ maxWidth: 760, margin: '0 auto', padding: '32px 16px' }}>
       <Reveal>
         <h1 style={{ fontSize: 28, fontWeight: 800, color: colors.text }}>⚖️ Aviso Legal</h1>
-        <p style={{ fontSize: 13, color: colors.muted }}>Ultima actualizacion: 21 de agosto de 2026</p>
+        <p style={{ fontSize: 13, color: colors.muted }}>Ultima actualizacion: 13 de diciembre de 2026</p>
       </Reveal>
       {SECTIONS.map((s, i) => (
         <Reveal key={s.title} delay={i * 60}>

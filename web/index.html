@@ -23,7 +23,21 @@
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
 
-      gtag('config', 'G-WR3W7F80L2');
+      // Consentimiento: Analytics denegado hasta que el visitante acepte en
+      // el banner (cookie compartida entre las tres aplicaciones).
+      gtag('consent', 'default', {
+        analytics_storage: 'denied',
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        wait_for_update: 500,
+      });
+      try {
+        if (/(?:^|; )ah_analytics_consent=granted/.test(document.cookie)) {
+          gtag('consent', 'update', { analytics_storage: 'granted' });
+        }
+      } catch (e) { /* noop */ }
+      gtag('config', 'G-WR3W7F80L2', { send_page_view: false }); // page_view manual por ruta en App.tsx
     </script>
 
     <!-- Open Graph / compartir en redes -->

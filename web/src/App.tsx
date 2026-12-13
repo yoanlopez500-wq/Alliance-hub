@@ -8,6 +8,7 @@ import { useApi } from './hooks/useApi';
 const SancionesPage = lazy(() => import('./features/alliance/SancionesPage'));
 import InvitacionesBadge from './features/alliance/InvitacionesBadge';
 import InstallPrompt from './components/InstallPrompt';
+import ConsentBanner from './components/ConsentBanner';
 import PushPromptBanner from './components/PushPromptBanner';
 import OfficerInviteBanner from './features/alliance/OfficerInviteBanner';
 const OfficerAlliancePage = lazy(() => import('./features/alliance/OfficerAlliancePage'));
@@ -464,6 +465,7 @@ export default function App() {
       <main style={{ maxWidth: 1080, margin: '0 auto', padding: '24px 16px' }}>
         <InstallPrompt />
         <PushPromptBanner />
+        <ConsentBanner />
         <InvitacionesBadge />
         <OfficerInviteBanner />
         <Reveal key={location.pathname}>
@@ -556,6 +558,19 @@ export default function App() {
         </Routes>
         </Suspense>
         </Reveal>
+        <footer style={{ marginTop: 40, paddingTop: 16, borderTop: `1px solid ${colors.border}`, textAlign: 'center', fontSize: 13, color: colors.muted }}>
+          <NavLink to="/aviso-legal" style={{ color: colors.muted, textDecoration: 'underline', textUnderlineOffset: 4 }}>Aviso legal y privacidad</NavLink>
+          {' · '}
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event('ah-open-privacy'))}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: colors.muted, fontSize: 13, textDecoration: 'underline', textUnderlineOffset: 4, padding: 0 }}
+          >
+            Privacidad y Analytics
+          </button>
+          {' · '}
+          <a href="mailto:contacto@alliancehub.app" style={{ color: colors.muted, textDecoration: 'underline', textUnderlineOffset: 4 }}>contacto@alliancehub.app</a>
+        </footer>
       </main>
     </div>
   );
