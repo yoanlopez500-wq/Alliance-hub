@@ -7,6 +7,8 @@ import Badge from '../../components/Badge';
 import Loader from '../../components/Loader';
 import Section from '../../components/Section';
 import PushToggle from '../../components/PushToggle';
+import NotificationPreferences from '../../components/NotificationPreferences';
+import { isAllianceHubEvent } from '../../lib/notifications';
 import ShareLinkButton from '../../components/ShareLinkButton';
 import { absoluteUrl, matchPath, playerPath } from '../../lib/slugs';
 
@@ -159,6 +161,14 @@ export default function MyProfilePage() {
       <Section title="🔔 Notificaciones">
         <div style={cardStyle}>
           <PushToggle playerId={playerId!} />
+          <div style={{ marginTop: 18 }}>
+            <NotificationPreferences
+              subject={{ kind: 'player', playerId: playerId! }}
+              channels={['inbox', 'push']}
+              filter={isAllianceHubEvent}
+              intro="Elige qué avisos quieres recibir como jugador y por dónde. El interruptor de arriba activa o apaga el push en este dispositivo; aquí decides aviso por aviso."
+            />
+          </div>
         </div>
       </Section>
     </div>

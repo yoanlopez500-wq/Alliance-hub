@@ -1,4 +1,5 @@
 import { publicDb } from './api';
+import { isMissingRpcError } from './notifications';
 
 /**
  * Push — helpers compartidos por el toggle, el cartel de entrada, el chip
@@ -6,7 +7,9 @@ import { publicDb } from './api';
  *
  * La suscripcion en si es Web Push estandar con VAPID (sin SDK de FCM en
  * el cliente): el navegador suscribe con la clave publica y la fila se
- * guarda en public.push_subscriptions (INSERT/DELETE anon por RLS).
+ * registra con la RPC notif_register_push, que liga la sesion de cuenta
+ * (si la hay) y el jugador, y resuelve la alianza en el servidor: el
+ * cliente nunca manda alliance_id como verdad.
  * El secreto del servidor (x-hook-secret) NUNCA sale del servidor: la
  * prueba se pide por la RPC request_push_test, que demuestra posesion del
  * endpoint y dispara push_notify() por pg_net (ver migracion
@@ -94,15 +97,85 @@ export type SubscribeResult =
       permission: NotificationPermission;
     };
 
+export type RegisterPushResult = { ok: true } | { ok: false; message: string };
+
 /**
- * Pide el permiso (si hace falta) y suscribe este navegador al jugador.
+ * Registra (o actualiza) la suscripcion de este navegador en el servidor
+ * con notif_register_push: upsert por endpoint, liga auth.uid() si hay
+ * sesion de cuenta y el jugador si se conoce. La alianza la resuelve el
+ * servidor; p_section_id va a null porque AllianceHub no tiene secciones
+ * (eso es del Panel).
+ *
+ * Si la RPC aun no esta desplegada y hay jugador, se cae al registro
+ * anterior (sin alliance_id) para no dejar a nadie sin avisos durante el
+ * despliegue. Sin jugador y sin RPC no hay forma segura de registrar.
+ */
+export async function registerPushEndpoint(
+  endpoint: string,
+  p256dh: string,
+  auth: string,
+  playerId: number | null,
+): Promise<RegisterPushResult> {
+  const { error } = await withTimeout<{ error: { code?: string; message: string } | null }>(
+    Promise.resolve(publicDb.rpc('notif_register_push', {
+      p_endpoint: endpoint,
+      p_p256dh: p256dh,
+      p_auth: auth,
+      p_player_id: playerId,
+      p_section_id: null,
+    })),
+    15000,
+    'guardar',
+  );
+  if (!error) return { ok: true };
+  if (!isMissingRpcError(error)) {
+    return { ok: false, message: `No se pudo guardar la suscripción en el servidor (${error.message.slice(0, 80)}). Revisa tu conexión e inténtalo de nuevo.` };
+  }
+  if (!playerId) {
+    return { ok: false, message: 'El registro de avisos para cuentas aún no está activo en el servidor. Entra también como jugador o inténtalo más tarde.' };
+  }
+  // Registro anterior, solo mientras llega la RPC. Nunca alliance_id.
+  try { await publicDb.rpc('delete_push_subscription', { p_endpoint: endpoint }); } catch { /* no critico */ }
+  const legacy = await withTimeout<{ error: { message: string } | null }>(
+    Promise.resolve(publicDb.from('push_subscriptions').insert({
+      endpoint,
+      p256dh,
+      auth,
+      player_id: playerId,
+    })),
+    15000,
+    'guardar',
+  );
+  if (legacy.error) {
+    return { ok: false, message: `No se pudo guardar la suscripción en el servidor (${legacy.error.message.slice(0, 80)}). Revisa tu conexión e inténtalo de nuevo.` };
+  }
+  return { ok: true };
+}
+
+/** Re-registra la suscripcion local ya existente (liga cuenta/jugador). */
+export async function registerExistingPush(playerId: number | null): Promise<boolean> {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    const json = sub?.toJSON();
+    if (!json?.endpoint || !json.keys?.p256dh || !json.keys?.auth) return false;
+    const res = await registerPushEndpoint(json.endpoint, json.keys.p256dh, json.keys.auth, playerId);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pide el permiso (si hace falta) y suscribe este navegador. playerId
+ * puede ser null si solo hay sesion de cuenta (admin/lider/oficial): la
+ * RPC liga la cuenta igualmente.
  * Es el mismo flujo que hacia PushToggle.doSubscribe: se extrajo aqui para
  * que el cartel de entrada y el chip de la landing suscriban igual, con los
  * mismos timeouts y mensajes, sin duplicar la logica.
  */
 export async function subscribePush(
-  playerId: number,
-  allianceId?: number | null,
+  playerId: number | null,
   onStep?: (s: PushStep) => void,
 ): Promise<SubscribeResult> {
   const permission = (): NotificationPermission => {
@@ -154,26 +227,17 @@ export async function subscribePush(
     }
 
     onStep?.('guardar');
-    // M3 (3 dic 2026): el DELETE directo quedo solo para staff. Borrar solo
-    // tu propio endpoint va por la RPC que ya existia (la posesion del
-    // endpoint ES la prueba).
-    try { await publicDb.rpc('delete_push_subscription', { p_endpoint: json.endpoint }); } catch { /* no critico */ }
-    const { error } = await withTimeout<{ error: { message: string } | null }>(
-      Promise.resolve(publicDb.from('push_subscriptions').insert({
-        endpoint: json.endpoint,
-        p256dh: json.keys.p256dh,
-        auth: json.keys.auth,
-        player_id: playerId,
-        alliance_id: allianceId ?? null,
-      })),
-      15000,
-      'guardar',
+    const registered = await registerPushEndpoint(
+      json.endpoint,
+      json.keys.p256dh ?? '',
+      json.keys.auth ?? '',
+      playerId,
     );
-    if (error) {
+    if (!registered.ok) {
       return {
         ok: false,
         reason: 'save_failed',
-        message: `No se pudo guardar la suscripción en el servidor (${error.message.slice(0, 80)}). Revisa tu conexión e inténtalo de nuevo.`,
+        message: registered.message,
         permission: permission(),
       };
     }

@@ -11,6 +11,7 @@ import InstallPrompt from './components/InstallPrompt';
 import ConsentBanner from './components/ConsentBanner';
 import PushPromptBanner from './components/PushPromptBanner';
 import OfficerInviteBanner from './features/alliance/OfficerInviteBanner';
+import NotificationBell from './components/NotificationBell';
 const OfficerAlliancePage = lazy(() => import('./features/alliance/OfficerAlliancePage'));
 const AlianzaPage = lazy(() => import('./features/alliance/AlianzaPage'));
 const AlianzasPage = lazy(() => import('./features/alliance/AlianzasPage'));
@@ -72,6 +73,7 @@ const InfoPage = lazy(() => import('./features/info/InfoPage'));
 const AdminConductaPage = lazy(() => import('./features/admin/AdminConductaPage'));
 const AdminReportesPage = lazy(() => import('./features/admin/AdminReportesPage'));
 const AdminMatchesPage = lazy(() => import('./features/admin/AdminMatchesPage'));
+const AdminNotificationsPage = lazy(() => import('./features/admin/AdminNotificationsPage'));
 
 type Me = { kind: 'admin' | 'player'; role?: string; playerId?: number; managedAllianceId?: string | null; officerRole?: string | null };
 
@@ -373,6 +375,7 @@ export default function App() {
       {isStaff && (
         <NavDropdown icon="⚙️" label="Config" currentPath={location.pathname} items={[
           { to: '/admin/reglas', label: 'Editor de reglas' },
+          { to: '/admin/notificaciones', label: '🔔 Avisos enviados' },
           { to: '/admin/import', label: 'Importar datos' },
           ...(isSuper ? [{ to: '/admin/match-types', label: 'Tipos de partida' }] : []),
         ]} />
@@ -438,6 +441,7 @@ export default function App() {
             color: activeMode === 'admin' ? '#1a1400' : colors.warning,
           }}>🛡 Admin</button>
           <span style={{ flex: 1 }} />
+          {loggedIn && <NotificationBell />}
           {loggedIn ? (
             <>
               <NavLink to="/cuenta" className="ah-nav-account" style={{ ...navStyle({ isActive: false }), border: `1px solid ${colors.border}`, borderRadius: 20, padding: '6px 14px', flexShrink: 0 }}>👤 Mi cuenta</NavLink>
@@ -542,6 +546,7 @@ export default function App() {
           <Route path="/admin/import" element={<AdminImportPage />} />
           <Route path="/admin/eventos-externos" element={<AdminExternalGamesPage />} />
           <Route path="/admin/chat" element={<AdminChatPage />} />
+          <Route path="/admin/notificaciones" element={<AdminNotificationsPage />} />
           <Route path="/admin/leader-dashboard" element={<LeaderDashboardPage />} />
           <Route path="/admin/identificaciones" element={<IdentificationMovedPage />} />
           {/* Alias en ingles: redirigen a las paginas unificadas. */}

@@ -14,6 +14,7 @@ const corsHeaders = {
 // al origen de la peticion cuando esta en la lista.
 const ALLOWED_ORIGINS = [
   'https://alliancehub.app',
+  'https://panel.alliancehub.app',
   'https://tactics.alliancehub.app',
   'http://localhost:5173',
   'http://localhost:3000',
@@ -136,6 +137,66 @@ async function sendToSubs(
   return { sent, failed }
 }
 
+// Arreglo H2/H3 (16 dic 2026): el log guarda sent/failed y el dedupe de
+// texto. Antes, un dedupe_key de texto (alliance_invitation) se metía en
+// subject_id (uuid) y el insert reventaba; y si sent=0 no quedaba registro
+// del fallo. Ahora el subject se deriva del dedupe (UUID estable) y el
+// log se escribe siempre, haya envíos o no. Un evento solo se considera
+// "ya enviado" si el log dice sent>0 (o es una fila vieja sin contadores,
+// que solo se escribía tras enviar); con sent=0 se puede reintentar.
+async function deriveSubjectUuid(dedupeKey: string): Promise<string> {
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(dedupeKey),
+  )
+  const hex = [...new Uint8Array(hash)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
+
+async function alreadySentPush(
+  supabase: Supabase,
+  subjectId: string,
+  event: string,
+  dedupeKey?: string,
+): Promise<boolean> {
+  let query = supabase
+    .from('push_notification_log')
+    .select('subject_id, sent')
+    .eq('event', event)
+  query = dedupeKey
+    ? query.or(`subject_id.eq.${subjectId},dedupe_key.eq.${dedupeKey}`)
+    : query.eq('subject_id', subjectId)
+  const { data } = await query.limit(1).maybeSingle()
+  if (!data) return false
+  return data.sent == null || data.sent > 0
+}
+
+async function logPush(
+  supabase: Supabase,
+  subjectId: string,
+  event: string,
+  sent: number,
+  failed: number,
+  dedupeKey?: string,
+): Promise<{ message: string; code?: string } | null> {
+  const { error } = await supabase
+    .from('push_notification_log')
+    .upsert(
+      {
+        subject_id: subjectId,
+        event,
+        sent,
+        failed,
+        dedupe_key: dedupeKey ?? null,
+        sent_at: new Date().toISOString(),
+      },
+      { onConflict: 'subject_id,event' },
+    )
+  return error ?? null
+}
+
 async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -242,8 +303,10 @@ async function handler(req: Request): Promise<Response> {
           .maybeSingle()
         if (stRow?.name) strikeName = stRow.name
       }
-      title = `⚠️ Strike recibido: ${strikeName}`
-      notifBody = (strike.reason || 'Se te ha aplicado un strike.').slice(0, 120)
+      // Texto genérico: el motivo nunca sale en el push.
+      void strikeName
+      title = '⚠️ Strike recibido'
+      notifBody = 'Se te aplicó un strike en AllianceHub. Los detalles se ven solo dentro de la app.'
       if (strike.match_id) {
         const { data: sm } = await supabase.from('matches').select('slug').eq('id', strike.match_id).maybeSingle()
         targetUrl = `/partidas/${sm?.slug ?? strike.match_id}`
@@ -263,22 +326,15 @@ async function handler(req: Request): Promise<Response> {
       if (saErr) return json({ error: `sanction query failed: ${saErr.message}` }, 500)
       if (!sanction) return json({ skipped: true, reason: 'sanction not found' })
       subjectId = sanction.id
-      const pct = Math.round(Number(sanction.penalty_pct ?? 0))
-      const diff = Number(sanction.kills_before ?? 0) - Number(sanction.kills_after ?? 0)
+      void sanction.penalty_pct
       title = '⚖️ Sanción aplicada a tus resultados'
-      notifBody = `Penalización del ${pct}% aplicada (${diff} bajas deducidas).`
+      notifBody = 'Se aplicó una sanción a tus resultados. Los detalles se ven solo dentro de la app.'
       tag = `sanction-${sanction.id}`
     }
 
-    if (!dry_run) {
-      const { data: already, error: logErr } = await supabase
-        .from('push_notification_log')
-        .select('subject_id')
-        .eq('subject_id', subjectId)
-        .eq('event', event)
-        .maybeSingle()
-      if (logErr) return json({ error: `log check failed: ${logErr.message}` }, 500)
-      if (already) return json({ skipped: true, reason: 'already sent' })
+    if (!dry_run && subjectId &&
+        await alreadySentPush(supabase, subjectId, event)) {
+      return json({ skipped: true, reason: 'already sent' })
     }
 
     const { data: subs, error: subErr } = await supabase
@@ -286,7 +342,10 @@ async function handler(req: Request): Promise<Response> {
       .select('endpoint, p256dh, auth, player_id, alliance_id')
       .eq('player_id', player_id)
     if (subErr) return json({ error: `subs query failed: ${subErr.message}` }, 500)
-    if (!subs || subs.length === 0) return json({ skipped: true, reason: 'no subscriptions' })
+    if (!subs || subs.length === 0) {
+      if (!dry_run && subjectId) await logPush(supabase, subjectId, event, 0, 0)
+      return json({ skipped: true, reason: 'no subscriptions', sent: 0, failed: 0 })
+    }
     if (dry_run) return json({ dry_run: true, recipients: subs.length, event })
 
     const payload = JSON.stringify({ title, body: notifBody, data: { url: targetUrl }, tag })
@@ -297,14 +356,13 @@ async function handler(req: Request): Promise<Response> {
       sent = result.sent
       failed = result.failed
     } catch (e) {
-      return json({ error: (e as Error).message }, 500)
+      if (subjectId) await logPush(supabase, subjectId, event, 0, subs.length)
+      return json({ error: (e as Error).message, sent: 0, failed: subs.length }, 500)
     }
 
-    if (sent > 0) {
-      const { error: insErr } = await supabase
-        .from('push_notification_log')
-        .insert({ subject_id: subjectId, event })
-      if (insErr && insErr.code !== '23505') {
+    if (subjectId) {
+      const insErr = await logPush(supabase, subjectId, event, sent, failed)
+      if (insErr) {
         return json({ error: `log insert failed: ${insErr.message}`, sent, failed }, 500)
       }
     }
@@ -322,15 +380,9 @@ async function handler(req: Request): Promise<Response> {
     if (!ann) return json({ skipped: true, reason: 'announcement not found' })
     if (new Date(ann.expires_at) <= new Date()) return json({ skipped: true, reason: 'expired' })
 
-    if (!dry_run) {
-      const { data: already, error: logErr } = await supabase
-        .from('push_notification_log')
-        .select('subject_id')
-        .eq('subject_id', announcement_id)
-        .eq('event', 'alliance_announcement')
-        .maybeSingle()
-      if (logErr) return json({ error: `log check failed: ${logErr.message}` }, 500)
-      if (already) return json({ skipped: true, reason: 'already sent' })
+    if (!dry_run &&
+        await alreadySentPush(supabase, announcement_id, 'alliance_announcement')) {
+      return json({ skipped: true, reason: 'already sent' })
     }
 
     let allianceName = 'Alliance Hub'
@@ -344,7 +396,10 @@ async function handler(req: Request): Promise<Response> {
     if (ann.alliance_id) subsQuery = subsQuery.eq('alliance_id', ann.alliance_id)
     const { data: subs, error: subErr } = await subsQuery
     if (subErr) return json({ error: `subs query failed: ${subErr.message}` }, 500)
-    if (!subs || subs.length === 0) return json({ skipped: true, reason: 'no subscriptions' })
+    if (!subs || subs.length === 0) {
+      if (!dry_run) await logPush(supabase, announcement_id, 'alliance_announcement', 0, 0)
+      return json({ skipped: true, reason: 'no subscriptions', sent: 0, failed: 0 })
+    }
     if (dry_run) return json({ dry_run: true, recipients: subs.length, event, announcement: ann.title })
 
     const targetUrl = ann.alliance_id ? `/alianzas/${allianceSlug ?? ann.alliance_id}` : '/partidas'
@@ -362,12 +417,11 @@ async function handler(req: Request): Promise<Response> {
       sent = result.sent
       failed = result.failed
     } catch (e) {
-      return json({ error: (e as Error).message }, 500)
+      await logPush(supabase, announcement_id, 'alliance_announcement', 0, subs.length)
+      return json({ error: (e as Error).message, sent: 0, failed: subs.length }, 500)
     }
 
-    const { error: insErr } = await supabase
-      .from('push_notification_log')
-      .insert({ subject_id: announcement_id, event: 'alliance_announcement' })
+    const insErr = await logPush(supabase, announcement_id, 'alliance_announcement', sent, failed)
     if (insErr) return json({ error: `log insert failed: ${insErr.message}`, sent, failed }, 500)
 
     return json({ sent, failed, recipients: subs.length })
@@ -377,14 +431,12 @@ async function handler(req: Request): Promise<Response> {
     if (!player_ids || player_ids.length === 0) return json({ error: 'player_ids is required' }, 400)
     if (!dedupe_key) return json({ error: 'dedupe_key is required' }, 400)
 
-    if (!dry_run) {
-      const { data: alreadyInv } = await supabase
-        .from('push_notification_log')
-        .select('subject_id')
-        .eq('subject_id', dedupe_key)
-        .eq('event', 'alliance_invitation')
-        .maybeSingle()
-      if (alreadyInv) return json({ skipped: true, reason: 'already sent' })
+    // H3: dedupe_key es texto y subject_id es uuid. El subject se deriva
+    // del dedupe (UUID estable) y el dedupe original queda en su columna.
+    const invSubject = await deriveSubjectUuid(dedupe_key)
+    if (!dry_run &&
+        await alreadySentPush(supabase, invSubject, 'alliance_invitation', dedupe_key)) {
+      return json({ skipped: true, reason: 'already sent' })
     }
 
     const { data: subsInv, error: subInvErr } = await supabase
@@ -392,7 +444,10 @@ async function handler(req: Request): Promise<Response> {
       .select('endpoint, p256dh, auth, player_id, alliance_id')
       .in('player_id', player_ids)
     if (subInvErr) return json({ error: `subs query failed: ${subInvErr.message}` }, 500)
-    if (!subsInv || subsInv.length === 0) return json({ skipped: true, reason: 'no subscriptions' })
+    if (!subsInv || subsInv.length === 0) {
+      if (!dry_run) await logPush(supabase, invSubject, 'alliance_invitation', 0, 0, dedupe_key)
+      return json({ skipped: true, reason: 'no subscriptions', sent: 0, failed: 0 })
+    }
     if (dry_run) return json({ dry_run: true, recipients: subsInv.length, event })
 
     const payloadInv = JSON.stringify({
@@ -409,12 +464,11 @@ async function handler(req: Request): Promise<Response> {
       sentInv = result.sent
       failedInv = result.failed
     } catch (e) {
-      return json({ error: (e as Error).message }, 500)
+      await logPush(supabase, invSubject, 'alliance_invitation', 0, subsInv.length, dedupe_key)
+      return json({ error: (e as Error).message, sent: 0, failed: subsInv.length }, 500)
     }
 
-    const { error: insInvErr } = await supabase
-      .from('push_notification_log')
-      .insert({ subject_id: dedupe_key, event: 'alliance_invitation' })
+    const insInvErr = await logPush(supabase, invSubject, 'alliance_invitation', sentInv, failedInv, dedupe_key)
     if (insInvErr) return json({ error: `log insert failed: ${insInvErr.message}`, sent: sentInv, failed: failedInv }, 500)
 
     return json({ sent: sentInv, failed: failedInv, recipients: subsInv.length })
@@ -425,8 +479,8 @@ async function handler(req: Request): Promise<Response> {
   // aqui directo (x-hook-secret solo vive en push_config, service role).
   // El dedupe_key es un UUID derivado del endpoint + minuto (lo calcula la
   // RPC): 1 prueba por minuto y endpoint, y el log lo registra como
-  // push_test. NO tocar alliance_invitation aqui: su subject_id UUID sigue
-  // roto (H3 de la auditoria 2026-11-30, trabajo aparte).
+  // push_test. alliance_invitation ya deriva su subject UUID del dedupe
+  // de texto (arreglo H3, 16 dic 2026).
   if (event === 'push_test') {
     if (!endpoint) return json({ error: 'endpoint is required' }, 400)
 
@@ -464,14 +518,14 @@ async function handler(req: Request): Promise<Response> {
       sent = result.sent
       failed = result.failed
     } catch (e) {
-      return json({ error: (e as Error).message }, 500)
+      const failSubject = dedupe_key ?? crypto.randomUUID()
+      await logPush(supabase, failSubject, 'push_test', 0, 1, dedupe_key)
+      return json({ error: (e as Error).message, sent: 0, failed: 1 }, 500)
     }
 
     const logSubject = dedupe_key ?? crypto.randomUUID()
-    const { error: insErr } = await supabase
-      .from('push_notification_log')
-      .insert({ subject_id: logSubject, event: 'push_test' })
-    if (insErr && insErr.code !== '23505') {
+    const insErr = await logPush(supabase, logSubject, 'push_test', sent, failed, dedupe_key)
+    if (insErr) {
       return json({ error: `log insert failed: ${insErr.message}`, sent, failed }, 500)
     }
     return json({ sent, failed, recipients: 1 })
@@ -498,20 +552,9 @@ async function handler(req: Request): Promise<Response> {
     const results = []
 
     for (const m of bMatches) {
-      if (!dry_run) {
-        const { data: already, error: logCheckErr } = await supabase
-          .from('push_notification_log')
-          .select('subject_id')
-          .eq('subject_id', m.id)
-          .eq('event', logEvent)
-          .maybeSingle()
-        if (logCheckErr) {
-          return json({ error: `log check failed: ${logCheckErr.message}` }, 500)
-        }
-        if (already) {
-          results.push({ match_id: m.id, name: m.name, skipped: true })
-          continue
-        }
+      if (!dry_run && await alreadySentPush(supabase, m.id, logEvent)) {
+        results.push({ match_id: m.id, name: m.name, skipped: true })
+        continue
       }
 
       const { data: regs, error: regErr } = await supabase
@@ -526,8 +569,27 @@ async function handler(req: Request): Promise<Response> {
         .select('endpoint, p256dh, auth, player_id, alliance_id')
         .not('player_id', 'is', null)
       if (subErr) return json({ error: `subscriptions query failed: ${subErr.message}` }, 500)
+      // Opt-in (16 dic 2026): el recordatorio 2/día ya no va a todo el
+      // mundo; solo a quien lo encendió en sus preferencias
+      // (ah.recordatorio_batallon / cat:eventos / * en canal push,
+      // sin un apagado exacto que lo anule).
+      const { data: prefRows } = await supabase
+        .from('notif_preferences')
+        .select('subject_id, event_key, enabled')
+        .eq('subject_type', 'player')
+        .eq('channel', 'push')
+        .in('event_key', ['ah.recordatorio_batallon', 'cat:eventos', '*'])
+      const optIn = new Set<number>()
+      const optOutExact = new Set<number>()
+      for (const r of (prefRows ?? []) as { subject_id: string; event_key: string; enabled: boolean }[]) {
+        const pid = Number(r.subject_id)
+        if (!Number.isFinite(pid)) continue
+        if (r.enabled) optIn.add(pid)
+        else if (r.event_key === 'ah.recordatorio_batallon') optOutExact.add(pid)
+      }
       const subs = ((allSubs ?? []) as PushSubscriptionRow[]).filter(
-        (s) => !registeredIds.has(s.player_id),
+        (s) => s.player_id != null && !registeredIds.has(s.player_id) &&
+          optIn.has(s.player_id) && !optOutExact.has(s.player_id),
       )
 
       if (dry_run) {
@@ -544,17 +606,12 @@ async function handler(req: Request): Promise<Response> {
 
       try {
         const { sent, failed } = await sendToSubs(supabase, subs, payload, 'normal')
-        if (sent > 0 || subs.length === 0) {
-          await supabase
-            .from('push_notification_log')
-            .insert({ subject_id: m.id, event: logEvent })
-            .then(({ error }) => {
-              if (error && error.code !== '23505') console.error('log insert failed', error)
-            })
-        }
+        const logErr = await logPush(supabase, m.id, logEvent, sent, failed)
+        if (logErr) console.error('log insert failed', logErr)
         results.push({ match_id: m.id, name: m.name, sent, failed, total: subs.length })
       } catch (e) {
-        return json({ error: (e as Error).message }, 500)
+        await logPush(supabase, m.id, logEvent, 0, subs.length)
+        return json({ error: (e as Error).message, sent: 0, failed: subs.length }, 500)
       }
     }
 
@@ -569,15 +626,8 @@ async function handler(req: Request): Promise<Response> {
   if (matchErr) return json({ error: `match query failed: ${matchErr.message}` }, 500)
   if (!match) return json({ error: 'match not found' }, 404)
 
-  if (!dry_run) {
-    const { data: already, error: logCheckErr } = await supabase
-      .from('push_notification_log')
-      .select('subject_id')
-      .eq('subject_id', match_id)
-      .eq('event', event)
-      .maybeSingle()
-    if (logCheckErr) return json({ error: `log check failed: ${logCheckErr.message}` }, 500)
-    if (already) return json({ skipped: true })
+  if (!dry_run && await alreadySentPush(supabase, match_id, event)) {
+    return json({ skipped: true, reason: 'already sent' })
   }
 
   let subs: PushSubscriptionRow[] = []
@@ -652,16 +702,13 @@ async function handler(req: Request): Promise<Response> {
     sent = result.sent
     failed = result.failed
   } catch (e) {
-    return json({ error: (e as Error).message }, 500)
+    if (!dry_run) await logPush(supabase, match_id, event, 0, subs.length)
+    return json({ error: (e as Error).message, sent: 0, failed: subs.length }, 500)
   }
 
-  if (!dry_run && (sent > 0 || subs.length === 0)) {
-    await supabase
-      .from('push_notification_log')
-      .insert({ subject_id: match_id, event })
-      .then(({ error }) => {
-        if (error && error.code !== '23505') console.error('log insert failed', error)
-      })
+  if (!dry_run) {
+    const logErr = await logPush(supabase, match_id, event, sent, failed)
+    if (logErr) console.error('log insert failed', logErr)
   }
 
   return json({ success: true, sent, failed, total: subs.length })

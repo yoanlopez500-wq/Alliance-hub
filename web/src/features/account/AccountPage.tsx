@@ -12,6 +12,7 @@ import Section from '../../components/Section';
 import PushToggle from '../../components/PushToggle';
 import PushTestButton from '../../components/PushTestButton';
 import LastPushCard from '../../components/LastPushCard';
+import NotificationPreferences from '../../components/NotificationPreferences';
 
 /**
  * Mi cuenta — ajustes self-service para CUALQUIER usuario Auth (admin u oficial).
@@ -53,7 +54,7 @@ export default function AccountPage() {
       {admin && <ProfileSection admin={admin} alliances={alliances} />}
       {isStaff && <DiscordSection adminId={admin!.id} />}
       <SecuritySection />
-      <PushSection />
+      <PushSection isStaff={isStaff} />
     </div>
   );
 }
@@ -266,14 +267,25 @@ function SecuritySection() {
 
 /* ------------------------------- Push ------------------------------- */
 
-function PushSection() {
+function PushSection({ isStaff }: { isStaff: boolean }) {
   const playerId = useAnyPlayerId();
-  if (!playerId) return null;
   return (
     <Section title="🔔 Notificaciones">
+      <p style={{ color: colors.muted, fontSize: 13, marginTop: 0 }}>
+        Primero activa los avisos en este dispositivo. Después elige qué quieres
+        recibir y por dónde: en la app, por push o por mensaje directo de Discord
+        cuando aplique. Ya no es todo o nada.
+      </p>
       <PushToggle playerId={playerId} />
       <PushTestButton />
       <LastPushCard />
+      <div style={{ marginTop: 18 }}>
+        <NotificationPreferences
+          subject={{ kind: 'auth' }}
+          channels={isStaff ? ['inbox', 'push', 'staff_dm'] : ['inbox', 'push']}
+          intro="Estos ajustes son de tu cuenta. Si también entras como jugador (ID + nombre), en Mi perfil tienes los ajustes de tu jugador."
+        />
+      </div>
     </Section>
   );
 }

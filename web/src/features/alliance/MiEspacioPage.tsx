@@ -8,6 +8,8 @@ import { Input, TextArea, Select } from '../../components/Field';
 import { compressImage, IMAGE_KINDS } from '../../lib/image';
 import { styles, colors } from '../../theme';
 import { alliancePath } from '../../lib/slugs';
+import NotificationPreferences from '../../components/NotificationPreferences';
+import { isAllianceHubEvent } from '../../lib/notifications';
 
 type SpaceData = {
   alliance: { id: string; name: string; description: string | null; profile: any };
@@ -263,8 +265,9 @@ export default function MiEspacioPage({ allianceId }: { allianceId: string }) {
           {discordStatus === null ? <Loader /> : !discordStatus.linked ? (
             <div>
               <p style={{ color: colors.muted, fontSize: 14 }}>
-                Conecta tu alianza con un canal de Discord: cada anuncio (con imagen) y cada partida de tu alianza
-                se publicará ahí automáticamente, al mismo instante que la notificación push.
+                Conecta tu alianza con un canal de Discord: los anuncios y partidas de tu alianza
+                se publicarán ahí, al mismo instante que la notificación push. Después podrás elegir
+                qué avisos salen al canal y cuáles no.
               </p>
               <a href={DISCORD_INVITE} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
                 <Button variant="ghost" style={{ width: '100%' }}>1️⃣ Añadir el bot de AllianceHub a tu servidor</Button>
@@ -294,15 +297,27 @@ export default function MiEspacioPage({ allianceId }: { allianceId: string }) {
               <p style={{ color: colors.accent, fontSize: 15 }}>
                 ✅ Vinculado al servidor “{discordStatus.guild_name}”
               </p>
-              <label style={{ color: colors.muted, fontSize: 13, display: 'block', marginBottom: 10 }}>
+              <label style={{
+                color: colors.muted, fontSize: 14, display: 'flex', alignItems: 'center',
+                gap: 10, minHeight: 44, marginBottom: 6, cursor: 'pointer',
+              }}>
                 <input
                   type="checkbox"
                   checked={!!discordStatus.alliance_notices}
                   onChange={(e) => toggleDiscordNotices(e.target.checked)}
-                />{' '}
-                Publicar anuncios y partidas de la alianza en Discord
+                  style={{ width: 22, height: 22, flexShrink: 0 }}
+                />
+                Publicar avisos de la alianza en Discord (interruptor general)
               </label>
-              <Button variant="danger" onClick={unlinkDiscord} style={{ width: '100%' }}>Desvincular canal</Button>
+              <div style={{ margin: '10px 0 16px' }}>
+                <NotificationPreferences
+                  subject={{ kind: 'alliance', allianceId }}
+                  channels={['discord']}
+                  filter={(event) => isAllianceHubEvent(event) && !event.sensitive}
+                  intro="Elige qué avisos de tu alianza salen a este canal. El interruptor general de arriba y el comando /avisos en Discord siguen mandando: si están apagados, no sale nada aunque aquí esté encendido."
+                />
+              </div>
+              <Button variant="danger" onClick={unlinkDiscord} style={{ width: '100%', minHeight: 44 }}>Desvincular canal</Button>
             </div>
           )}
           <details style={{ marginTop: 14 }}>

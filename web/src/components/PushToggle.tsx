@@ -9,6 +9,7 @@ import {
   withTimeout,
   friendlyPushError as friendlyError,
   subscribePush,
+  registerExistingPush,
   checkSubscriptionAlive,
   clearLocalSubscription,
 } from '../lib/push';
@@ -22,7 +23,8 @@ const STEP_LABEL: Record<Exclude<Step, 'idle' | 'ok'>, string> = {
   guardar: 'Guardando en el servidor…',
 };
 
-export default function PushToggle({ playerId, allianceId }: { playerId: number; allianceId?: number | null }) {
+/** playerId puede ser null: con solo sesion de cuenta la RPC liga la cuenta. */
+export default function PushToggle({ playerId }: { playerId: number | null }) {
   const [enabled, setEnabled] = useState(() => localStorage.getItem(FLAG_KEY) === '1');
   const [supported] = useState(isSupported());
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
 
   // ---------- suscripción (flujo compartido en lib/push; aqui solo la UI) ----------
   async function doSubscribe(quiet = false): Promise<boolean> {
-    const res = await subscribePush(playerId, allianceId ?? null, (s) => { if (!quiet) setStep(s); });
+    const res = await subscribePush(playerId, (s) => { if (!quiet) setStep(s); });
     setPermNow(res.permission);
     if (res.ok) {
       setEnabled(true);
@@ -115,6 +117,10 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
             setEnabled(false);
             const ok = await subRef.current(true);
             if (!ok) setHint('Tu suscripción anterior había caducado. Activa de nuevo el toggle para recibir avisos.');
+          } else if (alive === 'alive') {
+            // Sigue viva: re-registrar en silencio para ligar la cuenta y/o
+            // el jugador de esta sesion (antes podia estar solo como jugador).
+            await registerExistingPush(playerId);
           }
           return;
         }
@@ -209,16 +215,23 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
           onClick={onToggle}
           disabled={busy}
           title={enabled ? 'Desactivar notificaciones' : 'Activar notificaciones'}
+          aria-label={enabled ? 'Desactivar notificaciones push en este dispositivo' : 'Activar notificaciones push en este dispositivo'}
+          aria-pressed={enabled}
           style={{
-            width: 44, height: 24, borderRadius: 12, border: 'none', cursor: busy ? 'wait' : 'pointer',
-            background: enabled ? colors.accent : colors.border, position: 'relative', transition: 'background 0.2s',
-            flexShrink: 0,
+            minWidth: 56, minHeight: 44, padding: '10px 6px', border: 'none',
+            background: 'transparent', cursor: busy ? 'wait' : 'pointer', flexShrink: 0,
           }}
         >
           <span style={{
-            position: 'absolute', top: 3, left: enabled ? 23 : 3, width: 18, height: 18,
-            borderRadius: '50%', background: '#fff', transition: 'left 0.2s',
-          }} />
+            display: 'block', width: 44, height: 24, borderRadius: 12, position: 'relative',
+            background: enabled ? colors.accent : colors.border, transition: 'background 0.2s',
+            margin: '0 auto',
+          }}>
+            <span style={{
+              position: 'absolute', top: 3, left: enabled ? 23 : 3, width: 18, height: 18,
+              borderRadius: '50%', background: '#fff', transition: 'left 0.2s',
+            }} />
+          </span>
         </button>
         <span style={{ fontSize: 13, fontWeight: 600, color: enabled ? colors.success : colors.muted }}>
           {enabled ? '✓ Notificaciones activadas' : 'Notificaciones push'}
@@ -270,7 +283,7 @@ export default function PushToggle({ playerId, allianceId }: { playerId: number;
             disabled={wizardChecking}
             style={{
               background: colors.accent, color: '#fff', border: 'none', borderRadius: 8,
-              padding: '8px 14px', fontSize: 12, fontWeight: 700, cursor: wizardChecking ? 'wait' : 'pointer',
+              minHeight: 44, padding: '10px 16px', fontSize: 13, fontWeight: 700, cursor: wizardChecking ? 'wait' : 'pointer',
             }}
           >
             {wizardChecking ? 'Comprobando…' : 'Comprobar'}

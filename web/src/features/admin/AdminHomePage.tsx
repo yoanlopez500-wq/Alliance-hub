@@ -54,6 +54,7 @@ const SECTIONS: Section[] = [
     icon: '⚙️',
     links: [
       { to: '/admin/reglas', label: 'Editor de reglas', desc: 'Secciones, subsecciones y precedentes' },
+      { to: '/admin/notificaciones', label: 'Avisos enviados', desc: 'Últimos envíos de notificaciones y sus fallos' },
       { to: '/admin/import', label: 'Importar datos', desc: 'Importación de resultados' },
       { to: '/admin/match-types', label: 'Tipos de partida', desc: 'Catálogo de tipos (v2)' },
     ],
