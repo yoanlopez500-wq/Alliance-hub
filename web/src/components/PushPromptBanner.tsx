@@ -5,12 +5,11 @@ import { useAnyPlayerId } from '../lib/playerSession';
 import {
   isPushSupported,
   subscribePush,
-  getSubscriptionState,
-  checkSubscriptionAlive,
-  clearLocalSubscription,
+  healPushSubscription,
   PUSH_PROMPT_DISMISSED_KEY,
   PUSH_PROMPT_SNOOZE_MS,
 } from '../lib/push';
+import { publicDb } from '../lib/api';
 
 /**
  * Cartel al entrar: "¿Quieres que te avise cuando haya partidas,
@@ -36,30 +35,32 @@ export default function PushPromptBanner() {
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!playerId || !isPushSupported() || pathname === '/cuenta') return;
+    if (!isPushSupported()) return;
     let cancelled = false;
     (async () => {
       try {
-        const state = await getSubscriptionState();
-        if (cancelled) return;
-        if (state === 'unsupported' || state === 'denied') {
-          if (state === 'denied' && !isSnoozed()) { setDenied(true); setVisible(true); }
+        // Reparación automática al abrir (también en /cuenta, aunque ahí
+        // no se pinte el cartel): si el permiso sigue concedido, la
+        // suscripción se re-registra ligada a la identidad actual o se
+        // regenera en silencio. Sin identidad (ni jugador ni cuenta) no
+        // se crea ninguna suscripción huérfana.
+        let hasAuth = false;
+        try {
+          const { data } = await publicDb.auth.getSession();
+          hasAuth = !!data.session;
+        } catch { /* noop */ }
+        if (!playerId && !hasAuth) return;
+        const heal = await healPushSubscription(playerId);
+        if (cancelled || pathname === '/cuenta') return;
+        if (heal.state === 'on' || heal.state === 'unsupported') return;
+        if (heal.state === 'denied') {
+          if (!isSnoozed()) { setDenied(true); setVisible(true); }
           return;
         }
-        if (state === 'on') {
-          // ¿Sigue viva en el servidor? Si esta muerta, borrar y preguntar.
-          const alive = await checkSubscriptionAlive();
-          if (cancelled) return;
-          if (alive === 'dead') {
-            await clearLocalSubscription();
-            try { localStorage.removeItem(PUSH_PROMPT_DISMISSED_KEY); } catch { /* noop */ }
-            setVisible(true);
-          }
-          return;
-        }
-        // state 'off': permiso concedido sin suscripcion (el auto-heal del
-        // toggle la regenera en silencio cuando se monta) o aun sin decidir.
-        if (!isSnoozed()) setVisible(true);
+        // 'off' (aún sin decidir o apagado a propósito) o 'broken'
+        // (permiso concedido pero sin suscripción válida en servidor):
+        // se ofrece activar, salvo snooze vigente.
+        if (playerId && !isSnoozed()) setVisible(true);
       } catch { /* noop: nunca romper la pagina por push */ }
     })();
     return () => { cancelled = true; };

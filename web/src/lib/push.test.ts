@@ -76,3 +76,33 @@ describe('registro push por RPC', () => {
     });
   });
 });
+
+import { healPushSubscription } from './push';
+
+describe('reparación automática de suscripción', () => {
+  function stubBrowser(sub: unknown) {
+    vi.stubGlobal('Notification', { permission: 'granted' });
+    vi.stubGlobal('PushManager', class {});
+    vi.stubGlobal('navigator', {
+      serviceWorker: { ready: Promise.resolve({ pushManager: { getSubscription: async () => sub } }) },
+    });
+  }
+
+  it('con suscripción local la re-registra ligada al jugador y dice on', async () => {
+    rpcMock.mockReset();
+    rpcMock.mockResolvedValue({ data: { ok: true }, error: null });
+    stubBrowser({ toJSON: () => ({ endpoint: 'https://push.example/yoan', keys: { p256dh: 'clave-p256dh', auth: 'clave-auth' } }) });
+    const res = await healPushSubscription(56020966);
+    expect(res.state).toBe('on');
+    expect(rpcMock).toHaveBeenCalledWith('notif_register_push', expect.objectContaining({ p_player_id: 56020966 }));
+  });
+
+  it('sin suscripción y sin flag no reactiva contra la voluntad del usuario', async () => {
+    rpcMock.mockReset();
+    localStorage.removeItem('ah_push_enabled');
+    stubBrowser(null);
+    const res = await healPushSubscription(56020966);
+    expect(res.state).toBe('off');
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+});

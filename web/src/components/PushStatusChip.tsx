@@ -5,10 +5,7 @@ import { useAnyPlayerId } from '../lib/playerSession';
 import {
   isPushSupported,
   subscribePush,
-  getSubscriptionState,
-  checkSubscriptionAlive,
-  clearLocalSubscription,
-  PUSH_PROMPT_DISMISSED_KEY,
+  healPushSubscription,
   type PushState,
 } from '../lib/push';
 
@@ -32,19 +29,11 @@ export default function PushStatusChip() {
     let cancelled = false;
     (async () => {
       try {
-        const s = await getSubscriptionState();
+        // «Activadas» solo con suscripción válida en el servidor; de
+        // paso se repara en silencio si el permiso sigue concedido.
+        const heal = await healPushSubscription(playerId);
         if (cancelled) return;
-        if (s === 'on') {
-          const alive = await checkSubscriptionAlive();
-          if (cancelled) return;
-          if (alive === 'dead') {
-            await clearLocalSubscription();
-            try { localStorage.removeItem(PUSH_PROMPT_DISMISSED_KEY); } catch { /* noop */ }
-            setState('off');
-            return;
-          }
-        }
-        setState(s);
+        setState(heal.state === 'on' ? 'on' : heal.state === 'denied' ? 'denied' : heal.state === 'unsupported' ? 'unsupported' : 'off');
       } catch {
         if (!cancelled) setState('off');
       }

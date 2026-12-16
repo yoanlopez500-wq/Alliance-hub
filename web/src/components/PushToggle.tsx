@@ -3,14 +3,12 @@ import { publicDb } from '../lib/api';
 import { colors } from '../theme';
 import {
   PUSH_FLAG_KEY as FLAG_KEY,
-  PUSH_PROMPT_DISMISSED_KEY,
   isPushSupported as isSupported,
   waitForSw,
   withTimeout,
   friendlyPushError as friendlyError,
   subscribePush,
-  registerExistingPush,
-  checkSubscriptionAlive,
+  healPushSubscription,
   clearLocalSubscription,
 } from '../lib/push';
 
@@ -25,7 +23,8 @@ const STEP_LABEL: Record<Exclude<Step, 'idle' | 'ok'>, string> = {
 
 /** playerId puede ser null: con solo sesion de cuenta la RPC liga la cuenta. */
 export default function PushToggle({ playerId }: { playerId: number | null }) {
-  const [enabled, setEnabled] = useState(() => localStorage.getItem(FLAG_KEY) === '1');
+  const [enabled, setEnabled] = useState(false);
+  const [checking, setChecking] = useState(true);
   const [supported] = useState(isSupported());
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -67,11 +66,16 @@ export default function PushToggle({ playerId }: { playerId: number | null }) {
       try {
         status = await navigator.permissions.query({ name: 'notifications' as PermissionName });
         onChange = () => {
-          const granted = status?.state === 'granted';
-          setEnabled(granted);
+          // El permiso concedido NO significa suscripción válida en el
+          // servidor (caso 16 dic 2026: UI «activadas» y push omitido por
+          // «sin suscripción»). Aquí solo se refleja el permiso; el
+          // encendido lo decide la verificación de abajo.
           setPermNow(Notification.permission);
-          if (granted) localStorage.setItem(FLAG_KEY, '1');
-          else localStorage.removeItem(FLAG_KEY);
+          if (status?.state !== 'granted') {
+            setEnabled(false);
+            setChecking(false);
+            localStorage.removeItem(FLAG_KEY);
+          }
         };
         onChange();
         status.addEventListener('change', onChange);
@@ -90,45 +94,29 @@ export default function PushToggle({ playerId }: { playerId: number | null }) {
     };
   }, [supported]);
 
-  // AUTO-HEAL: si Chrome dice "granted" pero el navegador no tiene suscripción
-  // activa (reinstalación de la PWA, limpieza de datos, SW reemplazado), se
-  // re-suscribe en silencio: el permiso ya está dado, NO sale ningún diálogo.
-  // RE-SUSCRIBIR: si la suscripción local existe pero ya está muerta en el
-  // servidor (la Edge Function borra endpoints 404/410 al enviar), se borra
-  // en local y se regenera en silencio; si la regeneración falla, se deja el
-  // toggle apagado y se limpia el snooze para que el cartel de entrada
-  // vuelva a preguntar.
+  // Verificación + reparación: «activadas» solo si el servidor aceptó
+  // el registro de la suscripción de este dispositivo ligada a la
+  // identidad actual. Si el permiso sigue concedido pero la fila del
+  // servidor se perdió, healPushSubscription la resucita o regenera la
+  // suscripción en silencio (sin diálogo).
   useEffect(() => {
-    if (!supported) return;
+    if (!supported) { setChecking(false); return; }
     let cancelled = false;
     (async () => {
-      try {
-        if (Notification.permission !== 'granted') return;
-        const reg = await navigator.serviceWorker.ready;
-        if (cancelled) return;
-        const existing = await reg.pushManager.getSubscription();
-        if (cancelled) return;
-        if (existing) {
-          const alive = await checkSubscriptionAlive();
-          if (cancelled) return;
-          if (alive === 'dead') {
-            await clearLocalSubscription();
-            try { localStorage.removeItem(PUSH_PROMPT_DISMISSED_KEY); } catch { /* noop */ }
-            setEnabled(false);
-            const ok = await subRef.current(true);
-            if (!ok) setHint('Tu suscripción anterior había caducado. Activa de nuevo el toggle para recibir avisos.');
-          } else if (alive === 'alive') {
-            // Sigue viva: re-registrar en silencio para ligar la cuenta y/o
-            // el jugador de esta sesion (antes podia estar solo como jugador).
-            await registerExistingPush(playerId);
-          }
-          return;
+      const heal = await healPushSubscription(playerId);
+      if (cancelled) return;
+      setChecking(false);
+      if (heal.state === 'on') {
+        setEnabled(true);
+        if (heal.healed) setHealed(true);
+      } else {
+        setEnabled(false);
+        if (heal.state === 'broken') {
+          setHint('El permiso está concedido pero no hay suscripción válida en el servidor. Toca el interruptor para reactivarlas.');
         }
-        await subRef.current(true);
-      } catch { /* noop: nunca romper la página por push */ }
+      }
     })();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supported, playerId]);
 
   if (!supported) return null;
@@ -234,7 +222,7 @@ export default function PushToggle({ playerId }: { playerId: number | null }) {
           </span>
         </button>
         <span style={{ fontSize: 13, fontWeight: 600, color: enabled ? colors.success : colors.muted }}>
-          {enabled ? '✓ Notificaciones activadas' : 'Notificaciones push'}
+          {checking ? 'Comprobando notificaciones…' : enabled ? '✓ Notificaciones activadas' : 'Notificaciones push'}
         </span>
       </span>
       {healed && enabled && (

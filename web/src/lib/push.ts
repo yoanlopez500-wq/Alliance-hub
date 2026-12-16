@@ -407,3 +407,54 @@ export async function requestPushTest(): Promise<TestPushResult> {
     return { ok: false, reason: 'error', message: friendlyPushError(e) };
   }
 }
+
+/* --------------------- reparación automática --------------------------- */
+
+export type HealResult =
+  | { state: 'on'; healed: boolean }
+  | { state: 'off' | 'denied' | 'unsupported' | 'broken'; healed: false; message?: string };
+
+/**
+ * Repara la suscripción al abrir la app. Caso real (16 dic 2026): el
+ * permiso de Chrome seguía concedido y la UI decía «activadas», pero en
+ * el servidor no había fila para el jugador (la suscripción vieja se
+ * limpió como obsoleta o nunca se re-registró ligada a la identidad), así
+ * que el despachador omitía el push con «sin suscripción».
+ *
+ * Reglas:
+ * - Solo actúa si el permiso ya está concedido (nunca pide diálogo).
+ * - Si hay suscripción local, la re-registra en el servidor (upsert por
+ *   endpoint: resucita la fila y la liga a jugador/cuenta actuales).
+ * - Si no hay suscripción local pero el usuario las tenía activadas
+ *   (flag local), la regenera en silencio.
+ * - Si el usuario las apagó a propósito (sin suscripción y sin flag),
+ *   no toca nada: su decisión manda.
+ * Devuelve 'on' solo si el servidor aceptó el registro.
+ */
+export async function healPushSubscription(playerId: number | null): Promise<HealResult> {
+  if (!isPushSupported()) return { state: 'unsupported', healed: false };
+  let perm: NotificationPermission;
+  try { perm = Notification.permission; } catch { return { state: 'unsupported', healed: false }; }
+  if (perm === 'denied') return { state: 'denied', healed: false };
+  if (perm !== 'granted') return { state: 'off', healed: false };
+  try {
+    const reg = await withTimeout(waitForSw(), 15000, 'sw');
+    const existing = await reg.pushManager.getSubscription();
+    if (existing) {
+      const ok = await registerExistingPush(playerId);
+      if (ok) {
+        try { localStorage.setItem(PUSH_FLAG_KEY, '1'); } catch { /* noop */ }
+        return { state: 'on', healed: false };
+      }
+      return { state: 'broken', healed: false, message: 'No se pudo confirmar tu suscripción en el servidor.' };
+    }
+    let wanted = false;
+    try { wanted = localStorage.getItem(PUSH_FLAG_KEY) === '1'; } catch { /* noop */ }
+    if (!wanted) return { state: 'off', healed: false };
+    const res = await subscribePush(playerId);
+    if (res.ok) return { state: 'on', healed: true };
+    return { state: 'broken', healed: false, message: res.message };
+  } catch (e) {
+    return { state: 'broken', healed: false, message: friendlyPushError(e) };
+  }
+}
