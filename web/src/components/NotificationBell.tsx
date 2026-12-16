@@ -31,7 +31,7 @@ export default function NotificationBell() {
   const [listError, setListError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -150,7 +150,18 @@ export default function NotificationBell() {
       return;
     }
     const r = btnRef.current?.getBoundingClientRect();
-    setPos(r ? { top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) } : null);
+    if (r) {
+      // En móvil la campana puede quedar a la izquierda (la fila del nav se
+      // envuelve a dos líneas): anclar el panel al borde derecho del botón
+      // lo sacaba fuera de pantalla por la izquierda. Se calcula el ancho
+      // y se encaja el panel entero dentro de la ventana, con 8px de aire.
+      const vw = window.innerWidth;
+      const width = Math.min(380, vw - 16);
+      const left = Math.min(Math.max(8, r.right - width), Math.max(8, vw - width - 8));
+      setPos({ top: r.bottom + 6, left, width });
+    } else {
+      setPos(null);
+    }
     setOpen(true);
     setItems(null);
     void loadList();
@@ -231,8 +242,9 @@ export default function NotificationBell() {
           role="dialog"
           aria-label="Tus avisos"
           style={{
-            position: 'fixed', top: pos.top, right: pos.right, zIndex: 1000,
-            width: 'min(380px, calc(100vw - 16px))', maxHeight: '72vh',
+            position: 'fixed', top: pos.top, left: pos.left, zIndex: 1000,
+            width: pos.width, maxWidth: 'calc(100vw - 16px)', maxHeight: '72vh',
+            boxSizing: 'border-box',
             display: 'flex', flexDirection: 'column',
             background: colors.card, border: `1px solid ${colors.border}`, borderRadius: 12,
             boxShadow: '0 14px 34px rgba(0,0,0,0.55)', overflow: 'hidden',
@@ -242,7 +254,7 @@ export default function NotificationBell() {
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             gap: 8, padding: '6px 8px 6px 14px', borderBottom: `1px solid ${colors.border}`,
           }}>
-            <strong style={{ color: colors.text, fontSize: 14 }}>
+            <strong style={{ color: colors.text, fontSize: 14, minWidth: 0, overflowWrap: 'anywhere' }}>
               Avisos{unread > 0 ? ` · ${unread} sin leer` : ''}
             </strong>
             <button
@@ -250,7 +262,7 @@ export default function NotificationBell() {
               onClick={() => void markAllRead()}
               disabled={busy || unread === 0}
               style={{
-                minHeight: 44, padding: '8px 10px', background: 'transparent', border: 'none',
+                minHeight: 44, padding: '8px 10px', background: 'transparent', border: 'none', flexShrink: 0,
                 color: unread === 0 ? colors.muted : colors.accent, fontSize: 13,
                 fontWeight: 700, cursor: busy || unread === 0 ? 'default' : 'pointer',
               }}
@@ -308,12 +320,12 @@ export default function NotificationBell() {
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{
                       color: colors.text, fontSize: 13, display: 'block',
-                      fontWeight: isUnread ? 700 : 500,
+                      fontWeight: isUnread ? 700 : 500, overflowWrap: 'anywhere',
                     }}>
                       {item.title}
                     </span>
                     {item.body && (
-                      <span style={{ color: colors.muted, fontSize: 12, display: 'block', marginTop: 2 }}>
+                      <span style={{ color: colors.muted, fontSize: 12, display: 'block', marginTop: 2, overflowWrap: 'anywhere' }}>
                         {item.body}
                       </span>
                     )}

@@ -208,7 +208,7 @@ export default function PushToggle({ playerId }: { playerId: number | null }) {
   const showWizard = permNow === 'denied' && !busy;
 
   return (
-    <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 6, maxWidth: 460 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 'min(460px, 100%)', boxSizing: 'border-box' }}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
         <button
           type="button"

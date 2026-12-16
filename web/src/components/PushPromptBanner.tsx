@@ -110,10 +110,12 @@ export default function PushPromptBanner() {
   const yesBtn: React.CSSProperties = {
     background: colors.accent, color: '#08131f', border: 'none', borderRadius: 20,
     padding: '8px 16px', fontWeight: 800, fontSize: 13, cursor: busy ? 'wait' : 'pointer', flexShrink: 0,
+    minHeight: 44, display: 'inline-flex', alignItems: 'center',
   };
   const noBtn: React.CSSProperties = {
     background: 'transparent', color: colors.muted, border: `1px solid ${colors.border}`,
     borderRadius: 20, padding: '8px 16px', fontWeight: 700, fontSize: 13, cursor: 'pointer', flexShrink: 0,
+    minHeight: 44, display: 'inline-flex', alignItems: 'center',
   };
 
   return (
@@ -121,7 +123,7 @@ export default function PushPromptBanner() {
       <span style={{ fontSize: 20 }}>🔔</span>
       {denied ? (
         <>
-          <span style={{ flex: 1, minWidth: 200 }}>
+          <span style={{ flex: '1 1 200px', minWidth: 0 }}>
             <strong>Las notificaciones están bloqueadas</strong> para Alliance Hub en este navegador.
             Sin ellas no te llegarán los avisos de partidas, resultados y anuncios.
           </span>
@@ -129,7 +131,7 @@ export default function PushPromptBanner() {
         </>
       ) : (
         <>
-          <span style={{ flex: 1, minWidth: 200 }}>
+          <span style={{ flex: '1 1 200px', minWidth: 0 }}>
             <strong>¿Quieres que te avise</strong> cuando haya partidas, resultados y anuncios?
           </span>
           <button type="button" onClick={accept} disabled={busy} style={yesBtn}>
@@ -140,7 +142,7 @@ export default function PushPromptBanner() {
       )}
       <button
         type="button" onClick={snooze} aria-label="Cerrar aviso"
-        style={{ background: 'transparent', border: 'none', color: colors.muted, fontSize: 16, cursor: 'pointer', padding: '4px 8px', flexShrink: 0 }}
+        style={{ background: 'transparent', border: 'none', color: colors.muted, fontSize: 16, cursor: 'pointer', padding: '4px 8px', flexShrink: 0, minWidth: 44, minHeight: 44 }}
       >✕</button>
       {msg && <span style={{ flexBasis: '100%', fontSize: 12, color: colors.info }}>{msg}</span>}
     </div>

@@ -73,7 +73,7 @@ export const CHANNEL_LABEL: Record<NotifChannel, string> = {
   inbox: 'En la app',
   push: 'Push',
   discord: 'Discord',
-  staff_dm: 'Discord (mensaje directo)',
+  staff_dm: 'DM Discord',
   email: 'Correo',
 };
 

@@ -172,8 +172,8 @@ export default function NotificationPreferences({
     state: 'on' | 'off' | 'mixed',
     label: string,
   ) => (
-    <span key={channel} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', minWidth: 64 }}>
-      <span style={{ fontSize: 11, color: colors.muted, textAlign: 'center' }}>{CHANNEL_LABEL[channel]}</span>
+    <span key={channel} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', minWidth: 56, maxWidth: '100%' }}>
+      <span style={{ fontSize: 11, color: colors.muted, textAlign: 'center', overflowWrap: 'anywhere' }}>{CHANNEL_LABEL[channel]}</span>
       <NotifSwitch
         on={state === 'on'}
         mixed={state === 'mixed'}
@@ -204,8 +204,8 @@ export default function NotificationPreferences({
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             gap: 8, flexWrap: 'wrap', borderBottom: `1px solid ${colors.border}`, paddingBottom: 2,
           }}>
-            <strong style={{ color: colors.text, fontSize: 14 }}>{group.label}</strong>
-            <span style={{ display: 'inline-flex', gap: 2 }}>
+            <strong style={{ color: colors.text, fontSize: 14, minWidth: 0, overflowWrap: 'anywhere' }}>{group.label}</strong>
+            <span style={{ display: 'inline-flex', gap: 2, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
               {!query && channels.map((channel) => {
                 const state = categoryState(group.events, channel, prefs);
                 if (state === 'none') return null;
@@ -218,13 +218,13 @@ export default function NotificationPreferences({
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               gap: 8, flexWrap: 'wrap', padding: '4px 0',
             }}>
-              <span style={{ flex: 1, minWidth: 160 }}>
+              <span style={{ flex: '1 1 150px', minWidth: 0, overflowWrap: 'anywhere' }}>
                 <span style={{ color: colors.text, fontSize: 13, fontWeight: 600, display: 'block' }}>{event.name}</span>
                 {event.description && (
                   <span style={{ color: colors.muted, fontSize: 12, display: 'block' }}>{event.description}</span>
                 )}
               </span>
-              <span style={{ display: 'inline-flex', gap: 2 }}>
+              <span style={{ display: 'inline-flex', gap: 2, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
                 {channels
                   .filter((channel) => event.channels.includes(channel))
                   .map((channel) => channelRow(

@@ -294,7 +294,7 @@ export default function MiEspacioPage({ allianceId }: { allianceId: string }) {
             </div>
           ) : (
             <div>
-              <p style={{ color: colors.accent, fontSize: 15 }}>
+              <p style={{ color: colors.accent, fontSize: 15, overflowWrap: 'anywhere' }}>
                 ✅ Vinculado al servidor “{discordStatus.guild_name}”
               </p>
               <label style={{

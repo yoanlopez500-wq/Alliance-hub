@@ -146,7 +146,7 @@ export default function AdminNotificationsPage() {
             return (
               <div key={row.id} style={{ ...styles.card, marginBottom: 8, padding: 12 }}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <strong style={{ color: colors.text, fontSize: 13 }}>{row.eventKey ?? 'Aviso'}</strong>
+                  <strong style={{ color: colors.text, fontSize: 13, minWidth: 0, overflowWrap: 'anywhere' }}>{row.eventKey ?? 'Aviso'}</strong>
                   <span style={{
                     fontSize: 11, fontWeight: 800, color: status.color,
                     border: `1px solid ${status.color}`, borderRadius: 10, padding: '2px 8px',
@@ -159,7 +159,7 @@ export default function AdminNotificationsPage() {
                   </span>
                 </div>
                 {row.lastError && (
-                  <p style={{ color: colors.danger, fontSize: 12, margin: '6px 0 0', wordBreak: 'break-word' }}>
+                  <p style={{ color: colors.danger, fontSize: 12, margin: '6px 0 0', overflowWrap: 'anywhere' }}>
                     {row.lastError.slice(0, 240)}
                   </p>
                 )}
