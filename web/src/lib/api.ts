@@ -17,6 +17,15 @@ const SUPABASE_ANON = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
 
 export const publicDb = createClient(SUPABASE_URL, SUPABASE_ANON);
 
+/**
+ * Cliente anonimo SIN sesion Auth para lecturas publicas. Una sesion Auth
+ * vieja/caducada en localStorage no debe tumbar paginas publicas (partida):
+ * supabase-js adjuntaria ese JWT y PostgREST rechazaria la consulta entera.
+ */
+export const publicAnonDb = createClient(SUPABASE_URL, SUPABASE_ANON, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+});
+
 /* ---------------- Sesion de jugador (token sellado del v1) ---------------- */
 
 export function getSessionToken(): string | null {

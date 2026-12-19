@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { publicDb, getSessionToken } from '../../lib/api';
+import { publicAnonDb as publicDb, getSessionToken } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
 import {
@@ -172,7 +172,12 @@ export default function GamePage() {
   }, [loadedMatch, param, urlToken, navigate]);
 
   if (loading) return <Loader />;
-  if (error) return <p style={{ color: colors.danger }}>{String(error)}</p>;
+  if (error) return (
+    <div style={{ textAlign: 'center', padding: '48px 0' }}>
+      <p style={{ color: colors.danger }}>{String(error)}</p>
+      <Button onClick={() => reload()}>Reintentar</Button>
+    </div>
+  );
   if (!data) return null;
   if ('duel' in data) {
     const duel = data.duel;

@@ -8,7 +8,22 @@ import './index.css';
 // PWA: registrar service worker (solo en producción)
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => { /* noop */ });
+    navigator.serviceWorker.register('/sw.js')
+      .then((reg) => { reg.update().catch(() => { /* noop */ }); })
+      .catch(() => { /* noop */ });
+    // Si entra un SW nuevo (despliegue), recargar una sola vez para no
+    // quedarse con el bundle viejo en una pestana/PWA abierta.
+    let reloadingForUpdate = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloadingForUpdate) return;
+      try {
+        const last = Number(sessionStorage.getItem('ah_sw_reloaded_at') || 0);
+        if (Date.now() - last < 60_000) return;
+        sessionStorage.setItem('ah_sw_reloaded_at', String(Date.now()));
+      } catch { /* noop */ }
+      reloadingForUpdate = true;
+      window.location.reload();
+    });
 
     // Corte v1 -> v2: desregistrar el SW viejo del v1 y limpiar sus caches.
     // El SW del v1 era /service-worker.js (workbox, caches ah-pages/ah-static/ah-cdn);
