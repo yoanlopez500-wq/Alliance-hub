@@ -5,6 +5,7 @@ import { usePlayerSession, useAnyPlayerId, getStoredPlayerName } from '../../lib
 import { consentHash, getSanctionSummary, hasRuleConsent, setRuleConsent, type SanctionSummary } from '../../lib/sanctions';
 import { colors, styles } from '../../theme';
 import Button from '../../components/Button';
+import RulesBlocksView from '../../components/RulesBlocksView';
 import Loader from '../../components/Loader';
 import PushToggle from '../../components/PushToggle';
 import { isUuid, matchPath } from '../../lib/slugs';
@@ -284,12 +285,7 @@ export default function RegisterPage() {
               }}
               style={{ overflowY: 'auto', flex: 1, minHeight: 200, color: colors.muted, fontSize: 14, lineHeight: 1.6, paddingRight: 6 }}
             >
-              {ruleBlocks.map((b, i) => (
-                <div key={i} style={{ marginBottom: 16 }}>
-                  <h4 style={{ color: colors.text, margin: '0 0 6px', fontSize: 14 }}>{b.heading}</h4>
-                  {b.content && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{b.content}</p>}
-                </div>
-              ))}
+              <RulesBlocksView blocks={ruleBlocks} />
               <p style={{ marginBottom: 0 }}>Marca la casilla para aceptar las reglas generales de AllianceHub y, si las hay, las de la alianza y las exclusivas de este evento.</p>
             </div>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0', color: colors.text, fontSize: 14 }}>

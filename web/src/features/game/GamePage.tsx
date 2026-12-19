@@ -16,6 +16,7 @@ import MatchQuestions from '../match/MatchQuestions';
 import { ResponsiblesCard } from '../match/MatchResponsibles';
 import DataTable from '../../components/DataTable';
 import Button from '../../components/Button';
+import RulesBlocksView from '../../components/RulesBlocksView';
 import Reveal from '../../components/Reveal';
 import ShareLinkButton from '../../components/ShareLinkButton';
 import { DuelCard } from '../../components/PublicDuels';
@@ -535,12 +536,7 @@ function RuleGateModal({
           }}
           style={{ overflowY: 'auto', flex: 1, minHeight: 200, color: colors.muted, fontSize: 14, lineHeight: 1.6, paddingRight: 6 }}
         >
-          {blocks.map((b, i) => (
-            <div key={i} style={{ marginBottom: 16 }}>
-              <h4 style={{ color: colors.text, margin: '0 0 6px', fontSize: 14 }}>{b.heading}</h4>
-              {b.content && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{b.content}</p>}
-            </div>
-          ))}
+          <RulesBlocksView blocks={blocks} />
           <p style={{ marginBottom: 0 }}>Marca la casilla para aceptar las reglas generales de AllianceHub y, si las hay, las de la alianza y las exclusivas de este evento.</p>
         </div>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0', color: colors.text, fontSize: 14 }}>
