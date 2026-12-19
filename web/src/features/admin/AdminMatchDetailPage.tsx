@@ -24,7 +24,7 @@ import { absoluteUrl, matchPath, matchShortLinkName } from '../../lib/slugs';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; slug: string | null; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; event_id: string | null; identification_form_enabled: boolean };
+type Match = { id: string; slug: string | null; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; duo_mode: boolean; duo_closed: boolean; event_id: string | null; identification_form_enabled: boolean };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -419,7 +419,8 @@ function MatchDetail() {
       use_global_rules: editMatch.use_global_rules,
       rules_alliance_id: editMatch.rules_alliance_id,
       custom_rules_text: editMatch.custom_rules_text,
-      use_teams: editMatch.use_teams,
+      use_teams: editMatch.use_teams || editMatch.duo_mode,
+      duo_mode: editMatch.duo_mode, duo_closed: editMatch.duo_closed,
       identification_form_enabled: editMatch.identification_form_enabled,
     }).eq('id', matchId);
     if (error) say('Error: ' + error.message); else { say('Partida actualizada'); setEditMatch(null); loadMatch(); }
@@ -1044,6 +1045,16 @@ function MatchDetail() {
             🛡 Usar equipos en esta partida (los jugadores podrán elegir equipo)
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!editMatch.duo_mode}
+              onChange={(e) => setEditMatch({ ...editMatch, duo_mode: e.target.checked, use_teams: e.target.checked || editMatch.use_teams })} />
+            👥 Modo dúos (solicitud + confirmación del compañero; equipos de 2)
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!editMatch.duo_closed}
+              onChange={(e) => setEditMatch({ ...editMatch, duo_closed: e.target.checked })} />
+            🔒 Cerrar inscripciones de dúos (nadie entra, sale ni cambia)
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
             <input type="checkbox" checked={!!editMatch.identification_form_enabled}
               onChange={(e) => setEditMatch({ ...editMatch, identification_form_enabled: e.target.checked })} />
             🪪 Activar formulario de identificación (los jugadores se identifican solos: username, ID, últimos 4 de WhatsApp, para qué se apuntan y disponibilidad)
@@ -1327,6 +1338,24 @@ function TeamsSection({ matchId, canManage, regs, say }: { matchId: string; canM
   const teamCount = (tid: string) => members.filter((m) => m.team_id === tid).length;
   const regOptions = regs.filter((r) => ['confirmed', 'approved', 'pending'].includes(r.status));
 
+  async function pairSolos() {
+    const teamed = new Set(members.map((m) => m.player_id));
+    const solos = regOptions.filter((r) => !teamed.has(r.player_id)).map((r) => r.player_id);
+    if (!solos.length) { say('No hay jugadores sin equipo/dúo'); return; }
+    if (!window.confirm(`Emparejar automáticamente a ${solos.length} jugador(es) sin equipo/dúo?`)) return;
+    const queue = [...solos]; const local = [...members];
+    for (const t of teams) {
+      const cap = t.max_members ?? 2;
+      while (local.filter((m) => m.team_id === t.id).length < cap && queue.length) {
+        const pid = queue.shift()!;
+        const { error } = await publicDb.from('match_team_members').insert({ match_id: matchId, team_id: t.id, player_id: pid, added_by: 'admin' });
+        if (error) { say('Error: ' + error.message); load(); return; }
+        local.push({ team_id: t.id, player_id: pid, added_by: 'admin' });
+      }
+      if (!queue.length) break;
+    }
+    say(queue.length ? `Emparejados; quedan ${queue.length} solo(s) sin cupo` : 'Solos emparejados'); load();
+  }
   async function addTeam() {
     const name = newName.trim();
     if (!name) { say('Nombre de equipo obligatorio'); return; }
@@ -1365,7 +1394,7 @@ function TeamsSection({ matchId, canManage, regs, say }: { matchId: string; canM
 
   return (
     <div style={{ marginTop: 12, padding: 12, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
-      <h3 style={{ margin: '0 0 10px', fontSize: 14, color: colors.text }}>🛡 Equipos</h3>
+      <h3 style={{ margin: '0 0 10px', fontSize: 14, color: colors.text }}>🛡 Equipos / Dúos {canManage && <Button variant="ghost" onClick={pairSolos} style={{ padding: '4px 10px', fontSize: 12, marginLeft: 8 }}>🤝 Emparejar solos</Button>}</h3>
       {teams.length === 0 && <p style={{ fontSize: 12, color: colors.muted, margin: '0 0 8px' }}>Aún no hay equipos en esta partida.</p>}
       {teams.map((t) => {
         const e = editing[t.id];

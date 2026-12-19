@@ -31,7 +31,8 @@ type Match = {
   game_password: string | null; max_players: number | null; created_at: string;
   csv_imported: boolean; is_official: boolean;
   use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null;
-  use_teams: boolean;
+  use_teams: boolean; duo_mode: boolean; duo_closed: boolean;
+  starts_at: string | null; image_url: string | null;
 };
 type Team = { id: string; name: string; color: string | null; sort_order: number; max_members: number | null };
 type TeamMember = { team_id: string; player_id: number };
@@ -68,7 +69,7 @@ export default function GamePage() {
     }; ruleBlocks: { heading: string; content: string }[];
       teams: Team[]; teamMembers: TeamMember[]; teamNames: Record<number, string>; teamRegs: number[];
   } | { private: true } | { duel: PublicDuel }>(async () => {
-    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, game_password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams';
+    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, game_password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url';
     const { data: match } = await publicDb.from('matches').select(cols)
       .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
       .maybeSingle();
@@ -273,10 +274,11 @@ export default function GamePage() {
           {m.requires_approval && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Tu registro debe ser aprobado por el staff antes de darte acceso">👁 con aprobación</span>}
           {m.winners_declared && <span style={badgeStyle('rgba(255,235,59,0.15)', '#ffee58')}>🏆 Ganadores</span>}
         </div>
+        {m.image_url && <img src={m.image_url} alt="" style={{ width: '100%', borderRadius: 12, marginBottom: 12, display: 'block' }} />}
         <h1 style={{ color: colors.text, margin: '0 0 4px' }}>{m.name}</h1>
-        {m.description && <p style={{ color: colors.muted, margin: '0 0 8px' }}>{m.description}</p>}
+        {m.description && <p style={{ color: colors.muted, margin: '0 0 8px', whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{m.description}</p>}
         <p style={{ color: colors.muted, fontSize: 13 }}>
-          📅 {formatDate(m.created_at)} | {allianceLabel} | 👥 Max {m.max_players}
+          📅 {m.starts_at ? new Date(m.starts_at).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/New_York' }) : formatDate(m.created_at)} | {allianceLabel} | 👥 Max {m.max_players}{m.duo_mode ? ' · 👥 Dúos' : ''}{m.duo_closed ? ' · 🔒 Dúos cerrados' : ''}
         </p>
         <div style={{ marginTop: 12 }}>
           {m.status === 'open' && !isRegistered && !session && (
@@ -341,7 +343,12 @@ export default function GamePage() {
       </div>
 
       {m.winners_declared && <Winners matchId={matchId} />}
-      {m.use_teams && (
+      {m.use_teams && m.duo_mode && (
+        <DuosBlock matchId={matchId} teams={teams} members={teamMembers} names={teamNames}
+          regs={teamRegs} myPlayerId={pid} canPick={!sanctioned && confirmed && !m.duo_closed}
+          closed={m.duo_closed} reload={reload} />
+      )}
+      {m.use_teams && !m.duo_mode && (
         <TeamsBlock
           matchId={matchId}
           teams={teams}
@@ -668,6 +675,103 @@ function TeamsBlock({ matchId, teams, members, names, regs, myPlayerId, canPick,
         );
       })}
       {canPick && !myTeam && <p style={{ fontSize: 12, color: colors.muted, margin: '4px 0 0' }}>Elige tu equipo con "Unirme". Puedes cambiarte hasta que la partida empiece.</p>}
+    </div>
+  );
+}
+
+// ---- Dúos: solicitud + confirmación del compañero (nadie entra sin aceptar) ----
+type DuoRequest = { id: string; from_player_id: number; to_player_id: number };
+function DuosBlock({ matchId, teams, members, names, regs, myPlayerId, canPick, closed, reload }: {
+  matchId: string;
+  teams: { id: string; name: string }[];
+  members: { team_id: string; player_id: number }[];
+  names: Record<number, string>;
+  regs: number[];
+  myPlayerId: number | null;
+  canPick: boolean;
+  closed: boolean;
+  reload: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState('');
+  const [msg, setMsg] = useState('');
+  const [requests, setRequests] = useState<DuoRequest[]>([]);
+  const roster = (tid: string) => members.filter((x) => x.team_id === tid).map((x) => x.player_id);
+  const complete = teams.filter((t) => roster(t.id).length >= 2);
+  const incomplete = teams.filter((t) => roster(t.id).length === 1);
+  const teamed = new Set(members.map((x) => x.player_id));
+  const solo = regs.filter((pid) => !teamed.has(pid));
+  const myTeam = myPlayerId ? members.find((x) => x.player_id === myPlayerId)?.team_id ?? null : null;
+  const myComplete = myTeam ? roster(myTeam).length >= 2 : false;
+  const name = (pid: number) => names[pid] ?? `#${pid}`;
+
+  useEffect(() => {
+    const token = getSessionToken();
+    if (!token || !myPlayerId) return;
+    publicDb.rpc('player_duo_requests', { p_match_id: matchId, p_token: token })
+      .then(({ data }) => setRequests((data as DuoRequest[] | null) ?? []));
+  }, [matchId, myPlayerId, members.length]);
+
+  async function act(fn: () => PromiseLike<{ error: { message: string } | null }>, ok: string) {
+    setBusy(true); setMsg('');
+    const { error } = await fn();
+    setBusy(false);
+    if (error) window.alert(error.message); else setMsg(ok);
+    reload();
+  }
+  const candidates = regs.filter((pid) => pid !== myPlayerId
+    && !(teamed.has(pid) && roster(members.find((x) => x.player_id === pid)!.team_id).length >= 2));
+
+  return (
+    <div style={{ ...styles.card, marginTop: 20 }}>
+      <h3 style={{ color: colors.text, marginTop: 0 }}>👥 Dúos · {complete.length} completos · {incomplete.length + solo.length} buscando</h3>
+      <p style={{ color: colors.muted, fontSize: 13, marginTop: 0 }}>
+        Inscríbete solo y queda en «Buscando dúo», o envía solicitud a tu compañero: el dúo se confirma solo cuando él acepta. Nadie puede meterte en un dúo sin tu confirmación.
+        {closed ? ' 🔒 Inscripciones de dúos cerradas por la organización.' : ''}
+      </p>
+      {msg && <p style={{ color: colors.success, fontSize: 13 }}>{msg}</p>}
+      {requests.map((r) => (
+        <div key={r.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: 10, marginBottom: 8, borderRadius: 8, border: `1px solid ${colors.warning}` }}>
+          {r.to_player_id === myPlayerId ? (
+            <>
+              <span style={{ flex: 1, fontSize: 13, color: colors.text }}>🤝 <strong>{name(r.from_player_id)}</strong> quiere ser tu dúo</span>
+              <Button disabled={busy || closed} onClick={() => act(() => publicDb.rpc('player_duo_respond', { p_request_id: r.id, p_accept: true, p_token: getSessionToken() }), '✓ ¡Dúo confirmado!')} style={{ padding: '6px 12px', fontSize: 12 }}>Aceptar</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => act(() => publicDb.rpc('player_duo_respond', { p_request_id: r.id, p_accept: false, p_token: getSessionToken() }), 'Solicitud rechazada')} style={{ padding: '6px 12px', fontSize: 12 }}>Rechazar</Button>
+            </>
+          ) : (
+            <>
+              <span style={{ flex: 1, fontSize: 13, color: colors.muted }}>⏳ Esperando que <strong>{name(r.to_player_id)}</strong> confirme tu solicitud</span>
+              <Button variant="ghost" disabled={busy} onClick={() => act(() => publicDb.rpc('player_duo_cancel', { p_request_id: r.id, p_token: getSessionToken() }), 'Solicitud cancelada')} style={{ padding: '6px 12px', fontSize: 12 }}>Cancelar</Button>
+            </>
+          )}
+        </div>
+      ))}
+      {canPick && !myComplete && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+          <select value={target} onChange={(e) => setTarget(e.target.value)} style={{ ...styles.input, flex: 1, minWidth: 180, marginBottom: 0 }}>
+            <option value="">Elige a tu compañero de dúo…</option>
+            {candidates.map((pid) => <option key={pid} value={String(pid)}>{name(pid)}{teamed.has(pid) ? ' (dúo incompleto)' : ' (buscando dúo)'}</option>)}
+          </select>
+          <Button disabled={busy || !target} onClick={() => act(() => publicDb.rpc('player_duo_request', { p_match_id: matchId, p_target_player_id: Number(target), p_token: getSessionToken() }), '✓ Solicitud enviada: falta que tu compañero acepte')}>
+            Enviar solicitud
+          </Button>
+          {myTeam && <Button variant="ghost" disabled={busy} onClick={() => act(() => publicDb.rpc('player_leave_team', { p_match_id: matchId, p_token: getSessionToken() }), 'Saliste del dúo')}>Salir de mi dúo</Button>}
+        </div>
+      )}
+      {complete.length > 0 && <h4 style={{ color: colors.success, margin: '10px 0 6px', fontSize: 13 }}>✅ Dúos completos</h4>}
+      {complete.map((t) => (
+        <p key={t.id} style={{ margin: '0 0 4px', fontSize: 13, color: colors.text }}>
+          👑 <strong>{t.name}</strong>: {roster(t.id).map(name).join(' + ')}
+        </p>
+      ))}
+      {(incomplete.length > 0 || solo.length > 0) && <h4 style={{ color: colors.warning, margin: '12px 0 6px', fontSize: 13 }}>🔎 Buscando dúo</h4>}
+      {incomplete.map((t) => (
+        <p key={t.id} style={{ margin: '0 0 4px', fontSize: 13, color: colors.muted }}>• {name(roster(t.id)[0])} <span>({t.name}, 1/2)</span></p>
+      ))}
+      {solo.map((pid) => (
+        <p key={pid} style={{ margin: '0 0 4px', fontSize: 13, color: colors.muted }}>• {name(pid)}{pid === myPlayerId ? ' (tú)' : ''}</p>
+      ))}
+      {regs.length === 0 && <p style={{ color: colors.muted, fontSize: 13 }}>Aún no hay inscritos. Sé el primer imperio.</p>}
     </div>
   );
 }
