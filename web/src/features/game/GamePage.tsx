@@ -28,7 +28,7 @@ type Match = {
   alliance_a_id: string | null; alliance_b_id: string | null;
   is_private: boolean; share_token: string | null; winners_declared: boolean;
   requires_approval: boolean; game_id: string | null; password: string | null;
-  game_password: string | null; max_players: number | null; created_at: string;
+  max_players: number | null; created_at: string;
   csv_imported: boolean; is_official: boolean;
   use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null;
   use_teams: boolean; duo_mode: boolean; duo_closed: boolean;
@@ -69,10 +69,11 @@ export default function GamePage() {
     }; ruleBlocks: { heading: string; content: string }[];
       teams: Team[]; teamMembers: TeamMember[]; teamNames: Record<number, string>; teamRegs: number[];
   } | { private: true } | { duel: PublicDuel }>(async () => {
-    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, game_password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url';
-    const { data: match } = await publicDb.from('matches').select(cols)
+    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url';
+    const { data: match, error: matchError } = await publicDb.from('matches').select(cols)
       .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
       .maybeSingle();
+    if (matchError) throw new Error(`Error cargando la partida: ${matchError.message}`);
     if (!match) {
       // ¿Es el slug de un duelo público entre alianzas?
       if (!isUuid(param)) {
@@ -270,7 +271,7 @@ export default function GamePage() {
           })()}
           <MatchTypeBadge typeId={m.match_type} />
           {m.is_official && <span style={badgeStyle('rgba(255,213,79,0.15)', '#ffd54f')} title="Arbitrada por el staff de AllianceHub: cuenta en el ranking oficial">🏛 Oficial</span>}
-          {(m.password || m.game_password) && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Esta partida tiene contraseña: la verás al registrarte (o en la ficha si ya estás dentro)">🔒 con contraseña</span>}
+          {(m.password) && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Esta partida tiene contraseña: la verás al registrarte (o en la ficha si ya estás dentro)">🔒 con contraseña</span>}
           {m.requires_approval && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Tu registro debe ser aprobado por el staff antes de darte acceso">👁 con aprobación</span>}
           {m.winners_declared && <span style={badgeStyle('rgba(255,235,59,0.15)', '#ffee58')}>🏆 Ganadores</span>}
         </div>
@@ -317,7 +318,7 @@ export default function GamePage() {
           {hasConsent ? (
             <>
               <p style={{ color: colors.muted }}>ID de partida: <strong style={{ color: colors.text }}>{m.game_id || '---'}</strong></p>
-              <p style={{ color: colors.muted }}>Contraseña: <strong style={{ color: colors.text }}>{m.password || m.game_password || '---'}</strong></p>
+              <p style={{ color: colors.muted }}>Contraseña: <strong style={{ color: colors.text }}>{m.password || '---'}</strong></p>
               {joinUrl && <a href={joinUrl} target="_blank" rel="noreferrer"><Button>Abrir en Supremacy 1914</Button></a>}
             </>
           ) : (
