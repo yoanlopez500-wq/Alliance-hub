@@ -59,3 +59,29 @@ export async function uploadEvidenceFiles(files: File[], folder: string): Promis
   }
   return urls;
 }
+
+/**
+ * Capturas de un caso de transparencia: bucket privado 'evidence', ruta
+ * cases/<carpeta>/... Devuelve RUTAS (no URLs públicas): solo se ven tras
+ * moderación previa, con URL firmada (política evidence_select_approved_case).
+ */
+export async function uploadCaseImages(files: File[], folder: string): Promise<string[]> {
+  const paths: string[] = [];
+  const safe = folder.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'caso';
+  for (let i = 0; i < Math.min(files.length, 3); i++) {
+    const f = files[i];
+    const payload = b64ToBlob(await compressImage(f, 1200, 0.7), 'image/webp');
+    const filePath = `cases/${safe}/${Date.now()}_${i}.webp`;
+    const { error } = await publicDb.storage.from(EVIDENCE_BUCKET)
+      .upload(filePath, payload, { upsert: false });
+    if (error) throw new Error('Error subiendo captura: ' + error.message);
+    paths.push(filePath);
+  }
+  return paths;
+}
+
+export async function signedEvidenceUrl(path: string): Promise<string | null> {
+  const { data, error } = await publicDb.storage.from(EVIDENCE_BUCKET)
+    .createSignedUrl(path, 3600);
+  return error ? null : data.signedUrl;
+}

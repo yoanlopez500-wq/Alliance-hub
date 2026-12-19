@@ -220,10 +220,8 @@ function Strikes() {
     setError('');
     try {
       const { data: sessData } = await publicDb.auth.getSession();
-      const session = sessData.session;
-      if (!session) throw new Error('Sesión admin no encontrada');
+      if (!sessData.session) throw new Error('Sesión admin no encontrada');
 
-      // Subir evidencia
       let evidenceUrls: string[] = [];
       if (files.length > 0) {
         const targetId = 'strike_' + Date.now();
@@ -239,96 +237,61 @@ function Strikes() {
         }
       }
 
+      // Motor único transaccional: sanción + strike legado + snapshot +
+      // bloqueo por ID en UNA llamada servidor. Descuento solo del evento;
+      // suspensión 7/30/90; firmas Yoan (leve) y Yoan+Sergio (grave).
       const typeInfo = typesMap[typeId] || ({} as StrikeType);
-      const now = new Date();
-      let expiresAt: string | null = null;
-      if (typeInfo.is_ban && typeInfo.ban_duration_hours) {
-        expiresAt = new Date(now.getTime() + (typeInfo.ban_duration_hours as number) * 60 * 60 * 1000).toISOString();
-      }
-
-      const insertPayload: Record<string, unknown> = {
-        player_id: playerId,
-        match_id: matchId || null,
-        strike_type_id: typeId,
-        reason: reason.trim(),
-        notes: notes.trim() || null,
-        rule_section_id: ruleId || null,
-        report_id: prefillReport || null,
-        applied_by: session.user.id,
-        status: 'active',
-        expires_at: expiresAt,
-      };
-      if (evidenceUrls.length > 0) insertPayload.evidence_urls = evidenceUrls;
-
-      const { data: newStrike, error: insErr } = await publicDb.from('player_strikes').insert(insertPayload).select('id').single();
-      if (insErr) throw insErr;
-
-      // Efecto ban
-      if (typeInfo.is_ban) {
-        try {
-          await publicDb.from('players').update({ status: 'banned', banned_until: expiresAt, suspension_reason: reason.trim() }).eq('id', playerId);
-        } catch (banErr) { console.error('[Strikes] No se pudo aplicar ban:', banErr); }
-      }
-
-      // Snapshot de sanción
-      try {
-        const { data: results } = await publicDb.from('match_results')
-          .select('kills, match_id, matches!inner(match_type)')
-          .eq('player_id', playerId)
-          .neq('matches.match_type', 'internal');
-        const rList = (results as { kills: number; match_id: string }[]) || [];
-        const mIds = [...new Set(rList.map((r) => r.match_id).filter(Boolean))];
-        const validMatches: Record<string, boolean> = {};
-        if (mIds.length > 0) {
-          const { data: regs } = await publicDb.from('match_registrations').select('match_id').eq('player_id', playerId).in('match_id', mIds);
-          ((regs as { match_id: string }[]) || []).forEach((r) => { validMatches[r.match_id] = true; });
+      const formula = parseStrikeFormula(typeInfo.legend);
+      const isBan = !!typeInfo.is_ban;
+      const banDays = typeInfo.ban_duration_hours
+        ? Math.min(90, Math.max(7, Math.round(typeInfo.ban_duration_hours / 24))) : null;
+      const level = isBan ? (banDays ? 4 : 5)
+        : typeInfo.nullifies_kills ? 3
+        : (typeInfo.severity ?? 1) >= 3 ? 3
+        : (typeInfo.severity ?? 1) === 2 ? 2 : 1;
+      const penalty = typeInfo.nullifies_kills ? 100 : (formula.penalty_pct || 0);
+      const grave = level >= 4 || penalty >= 50;
+      const signedBy = ['Yoan'];
+      if (grave) {
+        if (!window.confirm('Sanción grave: requiere firmas de Yoan y Sergio. ¿Sergio también la firma?')) {
+          throw new Error('Sanción grave sin firma de Sergio: no se aplicó');
         }
-        const killsBefore = rList.reduce((t, r) => t + (validMatches[r.match_id] ? r.kills || 0 : 0), 0);
-        const formula = parseStrikeFormula(typeInfo.legend);
-        const penaltyPct = formula.penalty_pct || 0;
-        const killsAfter = typeInfo.nullifies_kills ? 0 : Math.round(killsBefore * (1 - penaltyPct / 100));
-        const { data: playerBefore } = await publicDb.from('players').select('status').eq('id', playerId).maybeSingle();
-        await publicDb.from('player_sanctions').insert({
-          player_id: playerId,
-          strike_id: newStrike ? (newStrike as { id: string }).id : null,
-          strike_type_id: typeId,
-          kills_before: killsBefore,
-          kills_after: killsAfter,
-          status_before: playerBefore ? (playerBefore as { status: string }).status : null,
-          status_after: typeInfo.is_ban ? 'banned' : playerBefore ? (playerBefore as { status: string }).status : null,
-          penalty_pct: penaltyPct,
-          formula_used: typeInfo.legend || null,
-        });
-      } catch (sancErr) { console.error('[Strikes] No se pudo guardar sanción:', sancErr); }
-
-      // Resolver reporte origen
-      if (prefillReport) {
-        try {
-          await publicDb.from('player_reports').update({
-            status: 'resolved',
-            strike_applied: true,
-            strike_id: newStrike ? (newStrike as { id: string }).id : null,
-            resolved_at: now.toISOString(),
-            resolved_by: session.user.id,
-            admin_response: '[AUTO] Strike aplicado: ' + (typeInfo.name || ''),
-          }).eq('id', prefillReport);
-        } catch (repErr) { console.log('[Strikes] No se pudo actualizar reporte:', repErr); }
-      } else {
-        try {
-          const sevLabel = typeInfo.severity === 1 ? 'leve' : typeInfo.severity === 2 ? 'medio' : 'grave';
-          await publicDb.from('player_reports').insert({
-            reported_player_id: playerId,
-            match_id: matchId || null,
-            report_type: 'strike_' + sevLabel,
-            description: '[AUTO] Strike ' + sevLabel + ': ' + (typeInfo.name || '') + ' - ' + reason.trim(),
-            status: 'resolved',
-            resolved_by: session.user.id,
-            resolved_at: now.toISOString(),
-            admin_response: 'Strike aplicado automáticamente',
-          });
-        } catch (repErr) { console.log('[Strikes] No se pudo crear reporte automático:', repErr); }
+        signedBy.push('Sergio');
       }
+      if (penalty > 0 && !matchId) {
+        throw new Error('El descuento es solo del evento: elige la partida del evento');
+      }
+      const { error: rpcErr } = await publicDb.rpc('admin_apply_sanction', {
+        p_player_id: playerId,
+        p_scope: level >= 4 ? 'global' : 'event',
+        p_match_id: matchId || null,
+        p_alliance_id: null,
+        p_case_id: null,
+        p_level: level,
+        p_category: 'otro',
+        p_conduct: typeInfo.name || null,
+        p_rule_ref: null,
+        p_reason: notes.trim() ? `${reason.trim()} — ${notes.trim()}` : reason.trim(),
+        p_penalty_pct: penalty,
+        p_kills_nullified: 0,
+        p_suspension_days: level === 4 ? banDays : null,
+        p_permanent: level === 5,
+        p_signed_by: signedBy,
+        p_evidence_urls: evidenceUrls,
+        p_strike_type_id: typeId,
+        p_beneficiary_player_id: null,
+        p_beneficiary_penalty_pct: 0,
+        p_beneficiary_kills_nullified: 0,
+      });
+      if (rpcErr) throw rpcErr;
 
+      if (prefillReport) {
+        await publicDb.from('player_reports').update({
+          status: 'resolved', strike_applied: true,
+          resolved_at: new Date().toISOString(),
+          admin_response: '[AUTO] Strike aplicado: ' + (typeInfo.name || ''),
+        }).eq('id', prefillReport);
+      }
       closeModal();
       await loadStrikes();
     } catch (e: any) {
@@ -351,39 +314,38 @@ function Strikes() {
   }
 
   async function removeStrike(id: string) {
-    if (!window.confirm('¿Revocar este strike?')) return;
-    const removalReason = window.prompt('Razón de la revocación (opcional):') || '';
+    if (!window.confirm('¿Revocar este strike? Se limpia ranking, snapshot y bloqueo en el acto.')) return;
+    const removalReason = window.prompt('Razón de la revocación') || 'Revocado';
     try {
-      const { data: strikeData, error: fetchErr } = await publicDb.from('player_strikes')
-        .select('player_id, strike_type_id').eq('id', id).maybeSingle();
-      if (fetchErr) throw fetchErr;
-      if (!strikeData) { setError('No se encontró el strike para revocar'); return; }
-      const sPlayerId = (strikeData as { player_id: number }).player_id;
-      const sTypeId = (strikeData as { strike_type_id: string }).strike_type_id;
-      const typeInfo = typesMap[sTypeId] || {};
-      const wasBan = !!(typeInfo as StrikeType).is_ban;
-
-      const { data, error } = await publicDb.from('player_strikes').update({
-        status: 'removed',
-        removed_at: new Date().toISOString(),
-        removed_by: admin?.id || null,
-        removal_reason: removalReason,
-      }).eq('id', id).select();
-      if (error) throw error;
-      if (!data || data.length === 0) { setError('No se encontró el strike para revocar'); return; }
-
-      if (wasBan && sPlayerId) {
-        try {
-          const { data: activeStrikes } = await publicDb.from('player_strikes')
-            .select('strike_type_id').eq('player_id', sPlayerId).eq('status', 'active');
-          const hasOtherBan = ((activeStrikes as { strike_type_id: string }[]) || []).some((s) => {
-            const t = typesMap[s.strike_type_id];
-            return t && t.is_ban;
-          });
-          if (!hasOtherBan) {
-            await publicDb.from('players').update({ status: 'active', banned_until: null, suspension_reason: null }).eq('id', sPlayerId);
-          }
-        } catch (banErr) { console.error('[Strikes] Error reactivando jugador:', banErr); }
+      const { data: sanction } = await publicDb.from('sanctions')
+        .select('id, level, penalty_pct, permanent, category')
+        .eq('legacy_strike_id', id).maybeSingle();
+      const grave = sanction && ((sanction as any).level >= 4
+        || Number((sanction as any).penalty_pct) >= 50 || (sanction as any).permanent);
+      const signedBy = ['Yoan'];
+      if (grave) {
+        if (!window.confirm('Revocación grave: requiere firmas de Yoan y Sergio. ¿Sergio también la firma?')) {
+          setError('Revocación grave sin firma de Sergio: no se revocó');
+          return;
+        }
+        signedBy.push('Sergio');
+      }
+      if (sanction) {
+        const { error } = await publicDb.rpc('admin_revoke_sanction', {
+          p_sanction_id: (sanction as any).id,
+          p_reason: removalReason, p_signed_by: signedBy,
+        });
+        if (error) throw error;
+      } else {
+        // Strike legado sin sanción única: revocar limpiando todo.
+        const { error } = await publicDb.from('player_strikes').update({
+          status: 'removed', is_active: false,
+          removed_at: new Date().toISOString(),
+          removed_by: admin?.id || null, removal_reason: removalReason,
+        }).eq('id', id);
+        if (error) throw error;
+        await publicDb.from('player_sanctions').delete().eq('strike_id', id);
+        await publicDb.from('match_nullified_kills').delete().eq('player_strike_id', id);
       }
       await loadStrikes();
     } catch (e: any) {

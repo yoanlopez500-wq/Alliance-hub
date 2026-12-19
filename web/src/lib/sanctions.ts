@@ -197,3 +197,87 @@ export async function attachStrikeTypes<T extends { strike_type_id?: number | nu
   }
   return rows.map((r) => ({ ...r, strike_types: r.strike_type_id ? strikeTypesCache!.get(r.strike_type_id) : undefined }));
 }
+
+// ---- Motor único de sanciones + expediente (19 dic 2026) ----
+// Decisiones Yoan: descuento SOLO del evento; suspensiones 7/30/90,
+// permanente solo grave reincidente; apelar no pausa puntos, sí la
+// suspensión si apela en 48 h salvo racismo/multicuenta; firmas Yoan
+// (leves) y Yoan+Sergio (graves). La BD manda; esto es solo presentación.
+
+export const SANCTION_LEVELS = [
+  { level: 0, label: 'Aviso / ventaja anulada', hint: 'Registro sin castigo o ventaja retirada al beneficiario inocente' },
+  { level: 1, label: 'Descuento del evento −10%', hint: '−10% de bajas solo de ese evento' },
+  { level: 2, label: 'Descuento fuerte −30%', hint: '−30% del evento y/o bajas contra el beneficiado anuladas' },
+  { level: 3, label: 'Resultado anulado', hint: '0 bajas en el evento; el dúo/equipo pierde lo ganado con la falta' },
+  { level: 4, label: 'Suspensión 7/30/90 días', hint: 'No puede inscribirse por ID durante la suspensión' },
+  { level: 5, label: 'Ban permanente AllianceHub', hint: 'Solo grave reincidente; ID bloqueado' },
+] as const;
+
+export const SANCTION_CATEGORIES = [
+  { id: 'colusion', label: 'Colusión' },
+  { id: 'multicuenta', label: 'Multicuenta' },
+  { id: 'racismo', label: 'Racismo / odio' },
+  { id: 'potenciacion', label: 'Potenciación / ventaja indebida' },
+  { id: 'insulto', label: 'Insultos / conducta' },
+  { id: 'suplantacion', label: 'Suplantación' },
+  { id: 'evasion', label: 'Evadir sanción' },
+  { id: 'regla_evento', label: 'Regla del evento' },
+  { id: 'otro', label: 'Otro' },
+] as const;
+
+export function categoryLabel(id: string | null | undefined): string {
+  return SANCTION_CATEGORIES.find((c) => c.id === id)?.label ?? (id || 'Otro');
+}
+
+export const CASE_STATUS: Record<string, { label: string; color: string }> = {
+  received: { label: 'Recibido', color: '#9fa8da' },
+  admission: { label: 'En revisión de admisión (48 h)', color: '#4fc3f7' },
+  archived: { label: 'Archivado sin sanción', color: '#9fa8da' },
+  open_defense: { label: 'Abierto a defensa y pruebas (72 h)', color: '#ffd54f' },
+  deliberation: { label: 'En deliberación', color: '#ce93d8' },
+  resolved: { label: 'Resuelto · apelación 7 días', color: '#ff8f00' },
+  appeal: { label: 'En apelación', color: '#ce93d8' },
+  firm: { label: 'Firme', color: '#ef5350' },
+  revoked: { label: 'Revocado', color: '#81c784' },
+  expired: { label: 'Vencido', color: '#9fa8da' },
+};
+
+export const CASE_TIMELINE = [
+  'received', 'admission', 'open_defense', 'deliberation', 'resolved', 'appeal', 'firm',
+] as const;
+
+export function isGraveSanction(s: {
+  level?: number | null; penalty_pct?: number | null;
+  permanent?: boolean | null; category?: string | null;
+}): boolean {
+  return (s.level ?? 0) >= 4 || !!s.permanent || (s.penalty_pct ?? 0) >= 50
+    || ['racismo', 'multicuenta'].includes((s.category || '').toLowerCase());
+}
+
+/** Firmas exigidas: Yoan siempre (global/evento); +Sergio si es grave. */
+export function requiredSignatures(s: Parameters<typeof isGraveSanction>[0]): string[] {
+  return isGraveSanction(s) ? ['Yoan', 'Sergio'] : ['Yoan'];
+}
+
+export function sanctionConsequenceText(s: {
+  level?: number | null; penalty_pct?: number | null; kills_nullified?: number | null;
+  suspension_days?: number | null; permanent?: boolean | null;
+  is_beneficiary_adjustment?: boolean | null; status?: string | null;
+}): string {
+  if (s.status === 'revoked') return 'Revocada: sin efecto en ranking ni participación';
+  const parts: string[] = [];
+  if (s.is_beneficiary_adjustment) parts.push('Ventaja anulada sin castigo');
+  if ((s.penalty_pct ?? 0) > 0) parts.push(`−${s.penalty_pct}% de bajas solo de este evento`);
+  if ((s.kills_nullified ?? 0) > 0) parts.push(`${s.kills_nullified} bajas anuladas`);
+  if (s.permanent) parts.push('Suspensión permanente de AllianceHub');
+  else if (s.suspension_days) parts.push(`Suspensión de ${s.suspension_days} días`);
+  if (parts.length === 0) parts.push('Aviso registrado');
+  return parts.join(' · ');
+}
+
+/** Bajas efectivas ya ajustadas por evento en servidor (vista de ranking). */
+export function effectiveKillsFromDeduction(
+  totalKills: number, deductedKills: number | null | undefined,
+): number {
+  return Math.max(0, (totalKills || 0) - (deductedKills || 0));
+}

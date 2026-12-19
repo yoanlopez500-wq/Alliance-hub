@@ -27,7 +27,7 @@ function Matches() {
     setMatches(null);
     const als = await loadAlliances();
     setAlliances(als);
-    let q = publicDb.from('matches').select('*').order('created_at', { ascending: false }).limit(50);
+    let q = publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').order('created_at', { ascending: false }).limit(50);
     if (isLeader && admin?.alliance_id) q = q.eq('alliance_id', admin.alliance_id);
     if (statusFilter) q = q.eq('status', statusFilter);
     const { data, error } = await q;

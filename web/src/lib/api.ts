@@ -386,63 +386,69 @@ async function request(method: string, path: string, body?: unknown): Promise<an
           .eq('id', b.ruleSectionId).eq('alliance_id', allianceId).maybeSingle();
         if (!rs) throw new ApiError(403, 'el articulo de reglamento no pertenece a esta alianza');
       }
+      // Motor único transaccional (alcance alianza): sanción + strike
+      // legado + snapshot en una llamada; descuento solo del evento.
       const { data: sess } = await db.auth.getSession();
-      const { data, error } = await db.from('player_strikes').insert({
-        player_id: b.playerId, strike_type_id: b.strikeTypeId ?? null,
-        match_id: b.matchId ?? null, rule_section_id: b.ruleSectionId ?? null,
-        reason: b.reason, notes: b.notes ?? null,
-        alliance_id: allianceId,
-        applied_by: sess.session?.user.id ?? null,
-        is_active: true, status: 'active',
-        evidence_urls: Array.isArray(b.evidenceUrls) && b.evidenceUrls.length ? b.evidenceUrls : [],
-      }).select().single();
+      const uid = sess.session?.user.id ?? '';
+      const { data: au } = await db.from('admin_users').select('display_name')
+        .eq('id', uid).maybeSingle();
+      let signer = (au as { display_name: string | null } | null)?.display_name ?? null;
+      if (!signer) {
+        const { data: off } = await db.from('alliance_officers').select('player_id')
+          .eq('auth_user_id', uid).eq('alliance_id', allianceId).eq('is_active', true).maybeSingle();
+        const offPid = (off as { player_id: number | null } | null)?.player_id;
+        if (offPid) {
+          const { data: pl } = await db.from('players').select('current_username')
+            .eq('id', offPid).maybeSingle();
+          signer = (pl as { current_username: string } | null)?.current_username ?? null;
+        }
+      }
+      let penaltyPct = 0;
+      if (typeInfo.legend) {
+        try { penaltyPct = parseFloat(JSON.parse(typeInfo.legend).penalty_pct) || 0; }
+        catch { const mm = String(typeInfo.legend).match(/(\d+)%/); penaltyPct = mm ? parseInt(mm[1]) : 0; }
+      }
+      if (penaltyPct > 0 && !b.matchId) {
+        throw new ApiError(400, 'el descuento es solo del evento: elige la partida del evento');
+      }
+      const { data: sanctionId, error } = await db.rpc('admin_apply_sanction', {
+        p_player_id: b.playerId,
+        p_scope: 'alliance',
+        p_match_id: b.matchId ?? null,
+        p_alliance_id: allianceId,
+        p_case_id: null,
+        p_level: penaltyPct >= 30 ? 2 : 1,
+        p_category: 'otro',
+        p_conduct: null,
+        p_rule_ref: null,
+        p_reason: b.notes ? `${b.reason} — ${b.notes}` : b.reason,
+        p_penalty_pct: penaltyPct,
+        p_kills_nullified: 0,
+        p_suspension_days: null,
+        p_permanent: false,
+        p_signed_by: [signer || 'Liderazgo de la alianza'],
+        p_evidence_urls: Array.isArray(b.evidenceUrls) ? b.evidenceUrls : [],
+        p_strike_type_id: b.strikeTypeId ?? null,
+        p_beneficiary_player_id: null,
+        p_beneficiary_penalty_pct: 0,
+        p_beneficiary_kills_nullified: 0,
+      });
       if (error) throw new ApiError(500, error.message);
-
-      // Snapshot interno de sancion: historial de la alianza SOBRE partidas de
-      // la alianza. Jamas toca players.status ni el ranking global.
-      try {
-        let penaltyPct = 0;
-        if (typeInfo.legend) {
-          try { penaltyPct = parseFloat(JSON.parse(typeInfo.legend).penalty_pct) || 0; }
-          catch { const mm = String(typeInfo.legend).match(/(\d+)%/); penaltyPct = mm ? parseInt(mm[1]) : 0; }
-        }
-        const { data: results } = await db.from('match_results')
-          .select('kills, match_id, matches!inner(alliance_id, alliance_a_id, alliance_b_id)')
-          .eq('player_id', b.playerId);
-        const rList = ((results as { kills: number; match_id: string }[]) || [])
-          .filter((r) => {
-            const m = (r as unknown as { matches: { alliance_id: string | null; alliance_a_id: string | null; alliance_b_id: string | null } }).matches;
-            return m.alliance_id === allianceId || m.alliance_a_id === allianceId || m.alliance_b_id === allianceId;
-          });
-        const mIds = [...new Set(rList.map((r) => r.match_id).filter(Boolean))];
-        const valid: Record<string, boolean> = {};
-        if (mIds.length) {
-          const { data: regs } = await db.from('match_registrations').select('match_id')
-            .eq('player_id', b.playerId).in('match_id', mIds);
-          ((regs as { match_id: string }[]) || []).forEach((r) => { valid[r.match_id] = true; });
-        }
-        const killsBefore = rList.reduce((t, r) => t + (valid[r.match_id] ? r.kills || 0 : 0), 0);
-        const killsAfter = Math.round(killsBefore * (1 - penaltyPct / 100));
-        const { data: playerBefore } = await db.from('players').select('status').eq('id', b.playerId).maybeSingle();
-        await db.from('player_sanctions').insert({
-          player_id: b.playerId,
-          strike_id: data ? (data as { id: string }).id : null,
-          strike_type_id: b.strikeTypeId ?? null,
-          kills_before: killsBefore, kills_after: killsAfter,
-          status_before: (playerBefore as { status: string } | null)?.status ?? null,
-          status_after: (playerBefore as { status: string } | null)?.status ?? null,
-          penalty_pct: penaltyPct,
-          formula_used: typeInfo.legend ?? null,
-          alliance_id: allianceId,
-        });
-      } catch (snapErr) { console.error('[AllianceStrikes] snapshot interno:', snapErr); }
-
-      return data;
+      return { id: (sanctionId as any)?.legacy_strike_id ?? sanctionId, sanction_id: (sanctionId as any)?.sanction_id, player_id: b.playerId, alliance_id: allianceId, status: 'active' };
     }
     const strikeDelM = rest.match(/^strikes\/([^/]+)$/);
     if (strikeDelM && method === 'DELETE') {
-      const { error } = await db.from('player_strikes').delete()
-        .eq('id', strikeDelM[1]).eq('alliance_id', allianceId);
+      // Revocar (no borrar): limpia ranking, snapshot e is_active en servidor.
+      const { data: sess } = await db.auth.getSession();
+      const { data: au } = await db.from('admin_users').select('display_name')
+        .eq('id', sess.session?.user.id ?? '').maybeSingle();
+      const signer = (au as { display_name: string | null } | null)?.display_name
+        || 'Liderazgo de la alianza';
+      const { error } = await db.rpc('revoke_sanction_by_legacy_strike', {
+        p_strike_id: strikeDelM[1],
+        p_reason: 'Revocado por el liderazgo de la alianza',
+        p_signed_by: [signer],
+      });
       if (error) throw new ApiError(500, error.message);
       return { ok: true };
     }

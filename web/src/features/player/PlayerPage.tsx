@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { publicDb, hasAdminSessionMarker } from '../../lib/api';
 import { useAdmin } from '../../lib/admin';
-import { computeEffectiveKills, attachStrikeTypes } from '../../lib/sanctions';
+import { categoryLabel, sanctionConsequenceText } from '../../lib/sanctions';
+import { formatDateTime } from '../../lib/format';
 import PlayerNotes from '../../components/PlayerNotes';
 import { colors, styles } from '../../theme';
 import Loader from '../../components/Loader';
@@ -28,7 +29,8 @@ export default function PlayerPage() {
   const [prestiges, setPrestiges] = useState<PrestigeDefinition[]>([]);
   const [podiums, setPodiums] = useState({ p1: 0, p2: 0, p3: 0 });
   const [unitRows, setUnitRows] = useState<{ unit_key: string; kills: number; deaths: number }[]>([]);
-  const [stats, setStats] = useState({ effKills: 0, penaltyPct: 0, totalDeaths: 0, games: 0, kd: '0.00', strikeCount: 0 });
+  const [stats, setStats] = useState({ effKills: 0, penaltyPct: 0, deducted: 0, totalDeaths: 0, games: 0, kd: '0.00', strikeCount: 0 });
+  const [history, setHistory] = useState<any[]>([]);
 
   useEffect(() => {
     if (!param) { setState('error'); setErrorMsg('Jugador no especificado'); return; }
@@ -45,20 +47,30 @@ export default function PlayerPage() {
         }
 
         const { data: rankingRow } = await publicDb.from('public_rankings_view')
-          .select('total_kills, total_deaths, games_played').eq('player_id', id).maybeSingle();
+          .select('total_kills, total_deaths, games_played, deducted_kills, effective_kills, max_penalty_pct').eq('player_id', id).maybeSingle();
         const totalKills = (rankingRow as any)?.total_kills || 0;
         const totalDeaths = (rankingRow as any)?.total_deaths || 0;
         const games = (rankingRow as any)?.games_played || 0;
 
         let strikes: any[] = [];
         try {
-          const { data: strikeRows } = await publicDb.from('player_strikes').select('*')
-            .eq('player_id', id).eq('status', 'active');
-          strikes = await attachStrikeTypes(strikeRows || [], () =>
-            Promise.resolve(publicDb.from('strike_types').select('*').then((r) => r.data || [])));
+          const { data: strikeRows } = await publicDb.from('player_strikes').select('id')
+            .eq('player_id', id).eq('status', 'active').eq('is_active', true);
+          strikes = strikeRows || [];
         } catch (e) { console.error('[Player] strikes:', e); }
+        try {
+          const { data: hist } = await publicDb.rpc('player_sanction_history', {
+            p_player_id: Number(id),
+          });
+          setHistory((hist as any[]) || []);
+        } catch (e) { console.error('[Player] antecedentes:', e); }
 
-        const eff = computeEffectiveKills(totalKills, strikes, 0);
+        // Bajas efectivas ajustadas por evento en servidor.
+        const eff = {
+          effKills: (rankingRow as any)?.effective_kills ?? totalKills,
+          penaltyPct: Number((rankingRow as any)?.max_penalty_pct || 0),
+          deducted: (rankingRow as any)?.deducted_kills || 0,
+        };
         const kd = totalDeaths > 0 ? (eff.effKills / totalDeaths).toFixed(2) : eff.effKills > 0 ? eff.effKills.toFixed(2) : '0.00';
 
         if (player.current_alliance_id) {
@@ -84,7 +96,7 @@ export default function PlayerPage() {
         } catch (e) { console.error('[Player] unidades:', e); }
 
         setProfile(player);
-        setStats({ effKills: eff.effKills, penaltyPct: eff.penaltyPct, totalDeaths, games, kd, strikeCount: strikes.length });
+        setStats({ effKills: eff.effKills, penaltyPct: eff.penaltyPct, deducted: eff.deducted, totalDeaths, games, kd, strikeCount: strikes.length });
         setState('ready');
       } catch (e: any) {
         console.error('[Profile]', e);
@@ -146,8 +158,8 @@ export default function PlayerPage() {
             {statCard(
               <span>
                 {stats.effKills}
-                {stats.penaltyPct > 0 && (
-                  <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'rgba(239,83,80,0.2)', color: colors.danger, marginLeft: 6 }}>-{stats.penaltyPct}%</span>
+                {stats.deducted > 0 && (
+                  <span title="Descuento solo del evento sancionado" style={{ fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'rgba(239,83,80,0.2)', color: colors.danger, marginLeft: 6 }}>-{stats.deducted} bajas</span>
                 )}
               </span>,
               'Bajas Efectivas'
@@ -199,6 +211,36 @@ export default function PlayerPage() {
             <h2 style={{ margin: '0 0 8px', fontSize: 16, color: colors.text }}>Colección de prestigio</h2>
             <PrestigeBadgeList prestiges={prestiges} />
           </div>
+          {history.length > 0 && (
+            <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${colors.border}` }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: 16, color: colors.text }}>⚖️ Antecedentes y sanciones</h2>
+              <p style={{ margin: '0 0 10px', fontSize: 12, color: colors.muted }}>
+                Firmes de los últimos 24 meses; graves y permanentes siempre.
+                Revocadas y vencidas se muestran como corrección visible.
+              </p>
+              {history.map((h: any) => (
+                <div key={h.id} style={{ border: `1px solid ${colors.border}`, borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                  <p style={{ margin: 0, fontSize: 14, color: colors.text }}>
+                    Nivel {h.level} · {categoryLabel(h.category)}
+                    {h.case_code ? ` · ${h.case_code}` : ''}
+                    {' · '}<span style={{ color: h.status === 'revoked' ? colors.success : colors.danger }}>
+                      {h.status === 'revoked' ? 'Revocada' : h.status === 'expired' ? 'Vencida' : h.firm ? 'Firme' : 'En plazo de apelación'}
+                    </span>
+                  </p>
+                  <p style={{ margin: '4px 0', fontSize: 13, color: colors.muted }}>
+                    {sanctionConsequenceText(h)} · {formatDateTime(h.created_at)}
+                    {h.signed_by?.length ? ` · Firmado: ${h.signed_by.join(' + ')}` : ''}
+                  </p>
+                  {h.match_slug && (
+                    <Link to={`/partidas/${h.match_slug}#transparencia`}
+                      style={{ color: colors.accent, fontSize: 13, fontWeight: 700 }}>
+                      Ver expediente en {h.match_name || 'la partida'}
+                    </Link>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           <PlayerNotes
             playerId={Number(profile.id)}
             showComposer={adminSession}

@@ -5,7 +5,6 @@ import {
   fetchAllRows, makeBayesScorer, compareBy, SORT_MODES,
   getSavedSortMode, saveSortMode, type SortMode,
 } from '../../lib/ranking';
-import { computeEffectiveKills, attachStrikeTypes } from '../../lib/sanctions';
 import { useMatchTypes } from '../../lib/matchTypes';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { colors, styles } from '../../theme';
@@ -24,6 +23,9 @@ interface RankingRow {
   username: string;
   allianceId: number | null;
   kills: number;
+  eff: number;
+  deducted: number;
+  penalty: number;
   deaths: number;
   games: number;
   p1: number;
@@ -32,24 +34,17 @@ interface RankingRow {
 }
 
 interface Ctx {
-  nullified: Record<number, number>;
-  sanctions: Record<number, { kills_after: number | null; penalty_pct: number }>;
   strikes: Record<number, any[]>;
 }
 
-function effKillsOf(p: RankingRow, ctx: Ctx): number {
-  const sanc = ctx.sanctions[p.id];
-  const nullified = ctx.nullified[p.id] || 0;
-  if (sanc && sanc.kills_after != null) {
-    return Math.max(0, Math.round(p.kills * (1 - (sanc.penalty_pct || 0) / 100) - nullified));
-  }
-  return computeEffectiveKills(p.kills, ctx.strikes[p.id] || [], nullified).effKills;
+// Bajas efectivas YA ajustadas en servidor: descuento solo del evento
+// donde ocurrió la falta (public_rankings_view.effective_kills).
+function effKillsOf(p: RankingRow): number {
+  return Math.max(0, p.eff ?? p.kills);
 }
 
-function penaltyOf(p: RankingRow, ctx: Ctx): number {
-  const sanc = ctx.sanctions[p.id];
-  if (sanc && sanc.penalty_pct != null) return sanc.penalty_pct;
-  return computeEffectiveKills(p.kills, ctx.strikes[p.id] || [], ctx.nullified[p.id] || 0).penaltyPct;
+function penaltyOf(p: RankingRow): number {
+  return p.penalty || 0;
 }
 
 const TABS: { id: Tab; label: string }[] = [
@@ -105,34 +100,21 @@ export default function RankingsPage() {
     })();
   }, []);
 
-  // ---- Carga de contexto compartido (nulificados, sanciones, strikes) ----
+  // ---- Strikes activos (solo para la pestaña Strikes; el descuento ya
+  // viene ajustado por evento en las vistas de ranking) ----
   useEffect(() => {
     (async () => {
-      const nullified: Record<number, number> = {};
-      const sanctions: Ctx['sanctions'] = {};
       const strikesMap: Record<number, any[]> = {};
       try {
-        const { data: nk } = await publicDb.from('match_nullified_kills').select('player_id, kills_nullified');
-        (nk || []).forEach((r: any) => { nullified[r.player_id] = (nullified[r.player_id] || 0) + (r.kills_nullified || 0); });
-      } catch (e) { console.error('[Rankings] nullified:', e); }
-      try {
-        const { data: sc } = await publicDb.from('player_sanctions')
-          .select('player_id, kills_after, penalty_pct, created_at').is('alliance_id', null).order('created_at', { ascending: false });
-        (sc || []).forEach((s: any) => {
-          if (!sanctions[s.player_id]) sanctions[s.player_id] = { kills_after: s.kills_after, penalty_pct: s.penalty_pct || 0 };
-        });
-      } catch (e) { console.error('[Rankings] sanciones:', e); }
-      try {
         const { data: st } = await publicDb.from('player_strikes')
-          .select('player_id, strike_type_id, status, is_active, expires_at').is('alliance_id', null).eq('is_active', true);
-        const withTypes = await attachStrikeTypes(st || [], () =>
-          publicDb.from('strike_types').select('id, name, legend, severity, nullifies_kills, is_ban, ban_duration_hours').then((r) => r.data || []));
-        withTypes.forEach((s: any) => {
-          if (!strikesMap[s.player_id]) strikesMap[s.player_id] = [];
-          strikesMap[s.player_id].push(s);
+          .select('player_id, strike_type_id, status, is_active, expires_at')
+          .is('alliance_id', null).eq('is_active', true).eq('status', 'active');
+        (st || []).forEach((row: any) => {
+          if (!strikesMap[row.player_id]) strikesMap[row.player_id] = [];
+          strikesMap[row.player_id].push(row);
         });
       } catch (e) { console.error('[Rankings] strikes:', e); }
-      setCtx({ nullified, sanctions, strikes: strikesMap });
+      setCtx({ strikes: strikesMap });
     })();
   }, []);
 
@@ -172,14 +154,17 @@ export default function RankingsPage() {
     try {
       const allRows = cat === 'official'
         ? await fetchAllRows<any>((from, to) =>
-            Promise.resolve(publicDb.from('public_rankings_view').select('player_id, current_username, current_alliance_id, total_kills, total_deaths, games_played').order('player_id', { ascending: true }).range(from, to)))
+            Promise.resolve(publicDb.from('public_rankings_view').select('player_id, current_username, current_alliance_id, total_kills, total_deaths, games_played, deducted_kills, effective_kills, max_penalty_pct').order('player_id', { ascending: true }).range(from, to)))
         : await fetchAllRows<any>((from, to) =>
-            Promise.resolve(publicDb.from('public_community_rankings_view').select('player_id, current_username, current_alliance_id, total_kills, total_deaths, games_played, match_type').eq('match_type', cat).order('player_id', { ascending: true }).range(from, to)));
+            Promise.resolve(publicDb.from('public_community_rankings_view').select('player_id, current_username, current_alliance_id, total_kills, total_deaths, games_played, match_type, deducted_kills, effective_kills, max_penalty_pct').eq('match_type', cat).order('player_id', { ascending: true }).range(from, to)));
       const mapped: RankingRow[] = allRows.map((r) => ({
         id: r.player_id,
         username: r.current_username,
         allianceId: r.current_alliance_id ?? null,
         kills: r.total_kills || 0,
+        eff: r.effective_kills ?? r.total_kills ?? 0,
+        deducted: r.deducted_kills || 0,
+        penalty: Number(r.max_penalty_pct || 0),
         deaths: r.total_deaths || 0,
         games: r.games_played || 0,
         // Los podios solo existen en el circuito oficial; en categorias
@@ -189,7 +174,7 @@ export default function RankingsPage() {
         p3: cat === 'official' ? podiumByPlayer[r.player_id]?.p3 || 0 : 0,
       }));
       const acc = {
-        eff: (p: RankingRow) => { const v = effKillsOf(p, ctx); return isFinite(v) ? v : 0; },
+        eff: (p: RankingRow) => { const v = effKillsOf(p); return isFinite(v) ? v : 0; },
         deaths: (p: RankingRow) => p.deaths,
         games: (p: RankingRow) => p.games,
       };
@@ -219,13 +204,15 @@ export default function RankingsPage() {
       try {
         const { data: list } = await publicDb.from('alliances').select('id, slug, name, tag, verification_status');
         const { data: stats } = await publicDb.from('public_alliance_rankings_view')
-          .select('alliance_id, member_count, total_kills');
+          .select('alliance_id, member_count, total_kills, gross_kills, deducted_kills');
         const byId: Record<number, any> = {};
         (stats || []).forEach((s: any) => { byId[s.alliance_id] = s; });
         const merged = (list || []).map((a: any) => ({
           ...a,
           member_count: byId[a.id]?.member_count || 0,
           total_kills: byId[a.id]?.total_kills || 0,
+          gross_kills: byId[a.id]?.gross_kills || 0,
+          deducted_kills: byId[a.id]?.deducted_kills || 0,
         })).sort((a: any, b: any) => b.total_kills - a.total_kills);
         setAlliances(merged);
       } catch (e) { console.error('[Rankings] alianzas ranking:', e); setAlliances([]); }
@@ -298,8 +285,8 @@ export default function RankingsPage() {
   const rankedRows = useMemo(() => {
     if (!players || !ctx) return null;
     return players.map((p, i) => {
-      const eff = effKillsOf(p, ctx);
-      const penalty = penaltyOf(p, ctx);
+      const eff = effKillsOf(p);
+      const penalty = penaltyOf(p);
       const kd = p.deaths > 0 ? (eff / p.deaths).toFixed(2) : eff > 0 ? eff.toFixed(2) : '0';
       const avg = p.games > 0 ? (eff / p.games).toFixed(1) : '0.0';
       return {
@@ -373,7 +360,7 @@ export default function RankingsPage() {
                 { key: 'username', header: 'Jugador', render: (r) => (
                   <span>
                     <Link to={playerPath({ id: r.id, slug: playerSlugs[r.id] })} style={{ color: colors.accent, fontWeight: 600 }}>{r.username}</Link>
-                    {r.penalty > 0 && <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: 'rgba(239,83,80,0.2)', color: colors.danger, marginLeft: 6 }}>-{r.penalty}%</span>}
+                    {r.deducted > 0 && <span title="Descuento solo del evento sancionado; ver expediente en la partida" style={{ fontSize: 10, fontWeight: 700, padding: '1px 4px', borderRadius: 4, background: 'rgba(239,83,80,0.2)', color: colors.danger, marginLeft: 6 }}>-{r.deducted} bajas{r.penalty > 0 ? ` (-${r.penalty}% evento)` : ''}</span>}
                   </span>
                 ) },
                 { key: 'allianceTag', header: 'Alianza', render: (r) => <span style={{ color: colors.muted }}>{r.allianceTag}</span> },
@@ -383,11 +370,11 @@ export default function RankingsPage() {
                   </span>
                 ) },
                 { key: 'games', header: 'Partidas', render: (r) => <span style={{ textAlign: 'right', display: 'block', color: colors.muted }}>{r.games}</span> },
-                { key: 'eff', header: 'Bajas validas', render: (r) => <span style={{ textAlign: 'right', display: 'block', fontWeight: 700, color: r.eff > 0 ? colors.success : colors.muted, textDecoration: r.penalty > 0 ? 'line-through' : 'none' }}>{r.eff}</span> },
+                { key: 'eff', header: 'Bajas validas', render: (r) => <span style={{ textAlign: 'right', display: 'block', fontWeight: 700, color: r.eff > 0 ? colors.success : colors.muted, textDecoration: r.deducted > 0 ? 'line-through' : 'none' }}>{r.eff}</span> },
                 { key: 'deaths', header: 'Muertes', render: (r) => <span style={{ textAlign: 'right', display: 'block', color: colors.muted }}>{r.deaths}</span> },
                 { key: 'kd', header: 'K/D', render: (r) => <span style={{ textAlign: 'right', display: 'block', fontWeight: 700 }}>{r.kd}</span> },
                 { key: 'avg', header: 'Prom', render: (r) => <span style={{ textAlign: 'right', display: 'block', color: colors.warning }}>{r.avg}</span> },
-                { key: 'pen', header: '', render: (r) => r.penalty > 0 ? <span title="Penalizacion por strikes/sanciones" style={{ color: colors.danger }}>⚡</span> : null },
+                { key: 'pen', header: '', render: (r) => r.deducted > 0 ? <span title="Penalizacion por strikes/sanciones" style={{ color: colors.danger }}>⚡</span> : null },
               ]}
             />
           )}
@@ -417,6 +404,11 @@ export default function RankingsPage() {
                       <div style={{ background: colors.bg, borderRadius: 8, padding: 8, textAlign: 'center' }}>
                         <p style={{ margin: 0, fontSize: 11, color: colors.muted }}>Bajas</p>
                         <p style={{ margin: 0, fontWeight: 700, color: colors.success }}>{(a.total_kills || 0).toLocaleString()}</p>
+                        {a.deducted_kills > 0 && (
+                          <p style={{ margin: 0, fontSize: 11, color: colors.danger }}>
+                            {a.gross_kills.toLocaleString()} brutas − {a.deducted_kills} por sanciones de evento
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

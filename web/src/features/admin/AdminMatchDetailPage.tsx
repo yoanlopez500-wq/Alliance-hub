@@ -241,9 +241,11 @@ function MatchDetail() {
 
   const loadMatch = useCallback(async () => {
     if (!matchId) return;
-    const { data, error } = await publicDb.from('matches').select('*').eq('id', matchId).single();
+    const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').eq('id', matchId).single();
     if (error || !data) { setNotFound(true); return; }
-    setMatch(data as Match);
+    // game_id/password/share_token solo por RPC con permiso en servidor.
+    const { data: creds } = await publicDb.rpc('match_admin_credentials', { p_match_id: matchId });
+    setMatch({ ...(data as any), ...((creds as any) || {}) } as Match);
   }, [matchId]);
 
   useEffect(() => {

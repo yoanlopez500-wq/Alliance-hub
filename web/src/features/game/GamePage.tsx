@@ -23,13 +23,14 @@ import { DuelCard } from '../../components/PublicDuels';
 import { duelSlug, fetchPublicDuels, type PublicDuel } from '../../lib/publicDuels';
 import { absoluteUrl, isUuid, matchPath, playerPath, slugSegment } from '../../lib/slugs';
 import { buildRuleBlocks } from '../../lib/rulesAcceptance';
+import TransparencySection from '../match/TransparencySection';
 
 type Match = {
   id: string; slug: string | null; name: string; description: string | null; status: string;
   match_type: string | null; category: string | null; alliance_id: string | null;
   alliance_a_id: string | null; alliance_b_id: string | null;
-  is_private: boolean; share_token: string | null; winners_declared: boolean;
-  requires_approval: boolean; game_id: string | null; password: string | null;
+  is_private: boolean; winners_declared: boolean;
+  requires_approval: boolean; has_password?: boolean; has_game_id?: boolean;
   max_players: number | null; created_at: string;
   csv_imported: boolean; is_official: boolean;
   use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null;
@@ -70,8 +71,11 @@ export default function GamePage() {
       regStatus: string | null; player: PlayerSanctionState | null;
     }; ruleBlocks: { heading: string; content: string }[];
       teams: Team[]; teamMembers: TeamMember[]; teamNames: Record<number, string>; teamRegs: number[];
+    creds: { game_id: string | null; password: string | null } | null;
   } | { private: true } | { duel: PublicDuel }>(async () => {
-    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, share_token, winners_declared, requires_approval, game_id, password, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url';
+    // Credenciales (game_id/password/share_token) NO se leen de la tabla:
+    // salen solo por RPC match_credentials con control por ID en servidor.
+    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url';
     const { data: match, error: matchError } = await publicDb.from('matches').select(cols)
       .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
       .maybeSingle();
@@ -86,7 +90,12 @@ export default function GamePage() {
       throw new Error('Partida no encontrada');
     }
     const m = match as Match;
-    if (m.is_private && m.share_token !== shareToken) return { private: true };
+    const { data: access } = await publicDb.rpc('match_access_check', {
+      p_match_id: m.id, p_share_token: shareToken,
+    });
+    m.has_password = !!(access as any)?.has_password;
+    m.has_game_id = !!(access as any)?.has_game_id;
+    if (m.is_private && !(access as any)?.access_ok) return { private: true };
 
     const ids = [m.alliance_id, m.alliance_a_id, m.alliance_b_id].filter(Boolean) as string[];
     const alliances: Record<string, Alliance> = {};
@@ -113,6 +122,21 @@ export default function GamePage() {
       customRulesText: cfg.custom_rules_text,
     });
 
+    // Credenciales solo si inscrito, sin sanción vigente y reglas aceptadas;
+    // el servidor vuelve a comprobar ID + inscripción + sanción en el RPC.
+    let creds: { game_id: string | null; password: string | null } | null = null;
+    const fingerprint = ruleBlocks.map((b) => `${b.heading}\n${b.content}`).join('\n---\n');
+    const regOk = m.requires_approval
+      ? me.regStatus === 'confirmed' || me.regStatus === 'approved'
+      : !!me.regStatus;
+    if (pid && regOk && !isPlayerSanctioned(me.player)
+        && hasRuleConsent(pid, m.id, fingerprint) && getSessionToken()) {
+      const { data: credData } = await publicDb.rpc('match_credentials', {
+        p_match_id: m.id, p_token: getSessionToken(), p_share_token: shareToken,
+      });
+      creds = (credData as typeof creds) ?? null;
+    }
+
     // Equipos de la partida (si el staff los activo)
     let teams: Team[] = [];
     let teamMembers: TeamMember[] = [];
@@ -133,7 +157,7 @@ export default function GamePage() {
         (ps as { id: number; current_username: string | null }[] | null)?.forEach((p) => { teamNames[p.id] = p.current_username ?? `#${p.id}`; });
       }
     }
-    return { match: m, alliances, me, ruleBlocks, teams, teamMembers, teamNames, teamRegs };
+    return { match: m, alliances, me, ruleBlocks, teams, teamMembers, teamNames, teamRegs, creds };
   }, [param, session?.playerId]);
 
   // Canonical: uuid viejo -> slug; token -> sessionStorage y fuera de la URL.
@@ -191,7 +215,7 @@ export default function GamePage() {
     );
   }
 
-  const { match: m, alliances, me, ruleBlocks, teams, teamMembers, teamNames, teamRegs } = data;
+  const { match: m, alliances, me, ruleBlocks, teams, teamMembers, teamNames, teamRegs, creds } = data;
   const matchId = m.id;
   const pid = session?.playerId ?? null;
   // Huella del documento de reglas: si el staff cambia las reglas de la partida,
@@ -244,7 +268,7 @@ export default function GamePage() {
   );
   const showWaiting = !sanctioned && m.requires_approval && me.regStatus === 'pending';
   const hasConsent = pid ? hasRuleConsent(pid, matchId, rulesFingerprint) : false;
-  const gidClean = String(m.game_id || '').trim();
+  const gidClean = String(creds?.game_id || '').trim();
   const joinUrl = /^\d{5,}$/.test(gidClean) ? `https://www.supremacy1914.es/game.php?bust=1#/game_info/:gameID=${gidClean}` : null;
 
   return (
@@ -257,7 +281,7 @@ export default function GamePage() {
           })()}
           <MatchTypeBadge typeId={m.match_type} />
           {m.is_official && <span style={badgeStyle('rgba(255,213,79,0.15)', '#ffd54f')} title="Arbitrada por el staff de AllianceHub: cuenta en el ranking oficial">🏛 Oficial</span>}
-          {(m.password) && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Esta partida tiene contraseña: la verás al registrarte (o en la ficha si ya estás dentro)">🔒 con contraseña</span>}
+          {(m.has_password) && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Esta partida tiene contraseña: la verás al registrarte (o en la ficha si ya estás dentro)">🔒 con contraseña</span>}
           {m.requires_approval && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')} title="Tu registro debe ser aprobado por el staff antes de darte acceso">👁 con aprobación</span>}
           {m.winners_declared && <span style={badgeStyle('rgba(255,235,59,0.15)', '#ffee58')}>🏆 Ganadores</span>}
         </div>
@@ -303,8 +327,8 @@ export default function GamePage() {
           <h3 style={{ color: colors.text, marginTop: 0 }}>🔑 Credenciales de la partida</h3>
           {hasConsent ? (
             <>
-              <p style={{ color: colors.muted }}>ID de partida: <strong style={{ color: colors.text }}>{m.game_id || '---'}</strong></p>
-              <p style={{ color: colors.muted }}>Contraseña: <strong style={{ color: colors.text }}>{m.password || '---'}</strong></p>
+              <p style={{ color: colors.muted }}>ID de partida: <strong style={{ color: colors.text }}>{creds?.game_id || '---'}</strong></p>
+              <p style={{ color: colors.muted }}>Contraseña: <strong style={{ color: colors.text }}>{creds?.password || '---'}</strong></p>
               {joinUrl && <a href={joinUrl} target="_blank" rel="noreferrer"><Button>Abrir en Supremacy 1914</Button></a>}
             </>
           ) : (
@@ -354,6 +378,7 @@ export default function GamePage() {
       </div>
       <Registrations matchId={matchId} />
       <Results matchId={matchId} csvImported={m.csv_imported} />
+      <TransparencySection matchId={matchId} myPlayerId={pid} registered={confirmed} />
 
       {consentOpen && pid && (
         <RuleGateModal
@@ -363,7 +388,7 @@ export default function GamePage() {
           checked={consentChecked}
           onCheck={setConsentChecked}
           onCancel={() => setConsentOpen(false)}
-          onConfirm={() => { setRuleConsent(pid, matchId, rulesFingerprint); setConsentOpen(false); }}
+          onConfirm={() => { setRuleConsent(pid, matchId, rulesFingerprint); setConsentOpen(false); reload(); }}
         />
       )}
     </div>

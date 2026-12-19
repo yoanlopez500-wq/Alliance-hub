@@ -119,7 +119,7 @@ function Officers() {
     const { count: total } = await publicDb.from('alliance_memberships').select('*', { count: 'exact', head: true }).eq('alliance_id', myAllianceId).eq('status', 'approved');
     const { count: officersCount } = await publicDb.from('alliance_officers').select('*', { count: 'exact', head: true }).eq('alliance_id', myAllianceId).eq('role', 'officer');
     const { count: coleaders } = await publicDb.from('alliance_officers').select('*', { count: 'exact', head: true }).eq('alliance_id', myAllianceId).eq('role', 'co_leader');
-    const { count: duels } = await publicDb.from('matches').select('*', { count: 'exact', head: true }).eq('alliance_id', myAllianceId).eq('match_type', 'duel');
+    const { count: duels } = await publicDb.from('matches').select('id', { count: 'exact', head: true }).eq('alliance_id', myAllianceId).eq('match_type', 'duel');
     setStats({ total: total || 0, officers: officersCount || 0, coleaders: coleaders || 0, duels: duels || 0 });
   }, [myAllianceId]);
 

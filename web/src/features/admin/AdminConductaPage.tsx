@@ -1,10 +1,12 @@
 import SectionTabs, { useTabParam } from '../../components/SectionTabs';
 import AdminStrikesPage from './AdminStrikesPage';
 import AdminSanctionsEnginePage from './AdminSanctionsEnginePage';
+import AdminCasesPage from './AdminCasesPage';
 
 const TABS = [
+  { id: 'casos', label: '⚖️ Casos y expediente' },
   { id: 'strikes', label: '⚡ Strikes' },
-  { id: 'sanciones', label: '⚖️ Sanciones' },
+  { id: 'sanciones', label: '📐 Motor' },
 ];
 
 /**
@@ -17,7 +19,7 @@ export default function AdminConductaPage() {
   return (
     <div>
       <SectionTabs tabs={TABS} active={tab} onChange={setTab} />
-      {tab === 'strikes' ? <AdminStrikesPage /> : <AdminSanctionsEnginePage />}
+      {tab === 'casos' ? <AdminCasesPage /> : tab === 'strikes' ? <AdminStrikesPage /> : <AdminSanctionsEnginePage />}
     </div>
   );
 }

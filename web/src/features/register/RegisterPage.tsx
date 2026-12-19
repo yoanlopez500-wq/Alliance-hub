@@ -17,8 +17,6 @@ interface MatchInfo {
   name: string;
   status: string;
   match_type: string;
-  game_id: string | null;
-  password: string | null;
   requires_approval: boolean;
   alliance_id: string | null;
   alliance_name?: string;
@@ -64,6 +62,7 @@ export default function RegisterPage() {
   const [regStatus, setRegStatus] = useState<RegStatus>(null);
   const [sanction, setSanction] = useState<SanctionSummary | null>(null);
   const [showCredentials, setShowCredentials] = useState(false);
+  const [creds, setCreds] = useState<{ game_id: string | null; password: string | null } | null>(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
   const [consentScrolled, setConsentScrolled] = useState(false);
@@ -103,7 +102,7 @@ export default function RegisterPage() {
         setRegStatus(st);
 
         // Datos de la partida
-        const { data: m } = await publicDb.from('matches').select('*').eq('id', matchId).maybeSingle();
+        const { data: m } = await publicDb.from('matches').select('id, slug, name, status, match_type, requires_approval, alliance_id, use_global_rules, rules_alliance_id, custom_rules_text').eq('id', matchId).maybeSingle();
         if (m) {
           const mi = m as MatchInfo;
           if (mi.alliance_id) {
@@ -124,7 +123,13 @@ export default function RegisterPage() {
           // Credenciales si ya está aprobado/confirmado
           if (st === 'confirmed' || st === 'approved') {
             if (!mi.requires_approval || st === 'approved' || st === 'confirmed') {
-              if (hasRuleConsent(playerId, matchId, fp)) setShowCredentials(true);
+              if (hasRuleConsent(playerId, matchId, fp)) {
+                setShowCredentials(true);
+                const { data: credData } = await publicDb.rpc('match_credentials', {
+                  p_match_id: matchId, p_token: getSessionToken(), p_share_token: null,
+                });
+                setCreds((credData as typeof creds) ?? null);
+              }
               else setConsentOpen(true);
             }
           }
@@ -230,8 +235,8 @@ export default function RegisterPage() {
             {showCredentials && match && (
               <div style={{ background: colors.cardAlt, borderRadius: 10, padding: 16, marginTop: 16, textAlign: 'left' }}>
                 <h4 style={{ margin: '0 0 10px', color: colors.accent }}>Credenciales de la partida</h4>
-                <p style={{ fontSize: 14, margin: '4px 0' }}><strong>ID de partida:</strong> <code style={{ color: colors.info }}>{match.game_id || '---'}</code></p>
-                <p style={{ fontSize: 14, margin: '4px 0' }}><strong>Contraseña:</strong> <code style={{ color: colors.info }}>{match.password || '---'}</code></p>
+                <p style={{ fontSize: 14, margin: '4px 0' }}><strong>ID de partida:</strong> <code style={{ color: colors.info }}>{creds?.game_id || '---'}</code></p>
+                <p style={{ fontSize: 14, margin: '4px 0' }}><strong>Contraseña:</strong> <code style={{ color: colors.info }}>{creds?.password || '---'}</code></p>
               </div>
             )}
             {anyPlayerId && <div style={{ marginTop: 16 }}><PushToggle playerId={anyPlayerId} /></div>}
@@ -299,7 +304,12 @@ export default function RegisterPage() {
                 onClick={() => {
                   setConsentOpen(false);
                   setRuleConsent(playerId!, matchId!, rulesFingerprint);
-                  if (regStatus === 'confirmed' || regStatus === 'approved') setShowCredentials(true);
+                  if (regStatus === 'confirmed' || regStatus === 'approved') {
+                    setShowCredentials(true);
+                    publicDb.rpc('match_credentials', {
+                      p_match_id: matchId, p_token: getSessionToken(), p_share_token: null,
+                    }).then(({ data: credData }) => setCreds((credData as typeof creds) ?? null));
+                  }
                   else doRegister();
                 }}
               >

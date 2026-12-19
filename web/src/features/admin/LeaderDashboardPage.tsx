@@ -299,9 +299,9 @@ function LeaderDashboard() {
   const loadDuels = useCallback(async () => {
     if (!myAllianceId) return;
     try {
-      const { data: duelsA } = await publicDb.from('matches').select('*')
+      const { data: duelsA } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
         .eq('alliance_a_id', myAllianceId).eq('match_type', 'duel').order('created_at', { ascending: false });
-      const { data: duelsB } = await publicDb.from('matches').select('*')
+      const { data: duelsB } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
         .eq('alliance_b_id', myAllianceId).eq('match_type', 'duel').order('created_at', { ascending: false });
       const map = new Map<string, Duel>();
       [...((duelsA as Duel[]) || []), ...((duelsB as Duel[]) || [])].forEach((d) => map.set(d.id, d));
@@ -315,7 +315,7 @@ function LeaderDashboard() {
   const loadAllianceMatches = useCallback(async () => {
     if (!myAllianceId) return;
     try {
-      const { data, error } = await publicDb.from('matches').select('*')
+      const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
         .eq('alliance_id', myAllianceId).order('created_at', { ascending: false });
       if (error) throw error;
       setMatches((data as Match[]) || []);
