@@ -171,7 +171,7 @@ function NavDropdown({ icon, label, items, currentPath }: { icon: string; label:
 /* ---------------- SEO por ruta (titulo + description + noindex) ---------------- */
 
 const BASE_TITLE = 'AllianceHub — Torneos, rankings y alianzas de Supremacy 1914';
-const DEFAULT_DESC = 'Plataforma oficial de competición para alianzas de Supremacy 1914: torneos y partidas con resultados verificados, rankings por bajas efectivas, strikes y sanciones con evidencia, reglamento y gestión de alianzas.';
+const DEFAULT_DESC = 'Plataforma comunitaria independiente, sin afiliación con Bytro ni Stillfront, para alianzas de Supremacy 1914: torneos y partidas, rankings, sanciones con evidencia, reglamento y gestión de alianzas.';
 
 // Rutas privadas: se sirven (SPA) pero se piden NO indexar.
 const NOINDEX_PREFIXES = ['/admin', '/login', '/registro', '/mi-espacio', '/oficial', '/alianza', '/reset-password', '/chat', '/reportar', '/perfil', '/cuenta', '/j'];
