@@ -1575,10 +1575,10 @@ declare
   v_registered boolean := false; v_result jsonb;
 begin
   if p_token is not null and trim(p_token) <> '' then
+    -- Solo lectura: verify_player_token actualiza last_used y esta RPC
+    -- stable se ejecuta en transacción read-only. El SELECT por token ya
+    -- comprueba la sesión sin escribir.
     select player_id into v_me from public.player_tokens where token = p_token;
-    if v_me is not null and not public.verify_player_token(v_me, p_token) then
-      v_me := null;
-    end if;
   end if;
   if v_me is not null then
     v_registered := exists (select 1 from public.match_registrations
