@@ -678,7 +678,7 @@ function MatchDetail() {
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
           <TextArea name="description" rows={2} style={styles.input} />
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
-            <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Reglas de la partida</p>
+            <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Plantilla de reglamento de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
               <input type="checkbox" name="use_global_rules" defaultChecked />
               Incluir reglamento general de AllianceHub
@@ -689,7 +689,7 @@ function MatchDetail() {
               <option value="">-- Ninguno --</option>
               {alliances.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
-            <label style={{ fontSize: 12, color: colors.muted }}>Añadir del reglamento (se copia como texto, editable después)</label>
+            <label style={{ fontSize: 12, color: colors.muted }}>Catálogo/plantillas: añadir secciones del reglamento (se copia como texto, editable después)</label>
             <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
               <Select value={pickedRule} onChange={(e) => setPickedRule(e.target.value)} style={{ ...styles.input, flex: 1, marginBottom: 0 }}>
                 <option value="">-- Elige sección --</option>
@@ -1069,7 +1069,7 @@ function MatchDetail() {
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
           <TextArea rows={2} value={editMatch.description || ''} onChange={(e) => setEditMatch({ ...editMatch, description: e.target.value })} style={styles.input} />
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
-            <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Reglas de la partida</p>
+            <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Plantilla de reglamento de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
               <input type="checkbox" checked={!!editMatch.use_global_rules}
                 onChange={(e) => setEditMatch({ ...editMatch, use_global_rules: e.target.checked })} />
@@ -1080,7 +1080,7 @@ function MatchDetail() {
               <option value="">-- Ninguno --</option>
               {alliances.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
-            <label style={{ fontSize: 12, color: colors.muted }}>Añadir del reglamento (se copia como texto, editable después)</label>
+            <label style={{ fontSize: 12, color: colors.muted }}>Catálogo/plantillas: añadir secciones del reglamento (se copia como texto, editable después)</label>
             <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
               <Select value={pickedRule} onChange={(e) => setPickedRule(e.target.value)} style={{ ...styles.input, flex: 1, marginBottom: 0 }}>
                 <option value="">-- Elige sección --</option>

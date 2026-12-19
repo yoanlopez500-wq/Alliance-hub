@@ -21,6 +21,7 @@ import ShareLinkButton from '../../components/ShareLinkButton';
 import { DuelCard } from '../../components/PublicDuels';
 import { duelSlug, fetchPublicDuels, type PublicDuel } from '../../lib/publicDuels';
 import { absoluteUrl, isUuid, matchPath, playerPath, slugSegment } from '../../lib/slugs';
+import { buildRuleBlocks } from '../../lib/rulesAcceptance';
 
 type Match = {
   id: string; slug: string | null; name: string; description: string | null; status: string;
@@ -103,34 +104,13 @@ export default function GamePage() {
       me = { regStatus: reg?.status ?? null, player: (player as PlayerSanctionState | null) ?? null };
     }
 
-    // Documento de reglas segun la config de la partida: global + reglamento de
-    // alianza indicada + reglas exclusivas. Si nada aplica, texto generico (mismo
-    // comportamiento que antes para partidas legacy sin configurar).
-    type Sec = { title: string; content: string };
-    const ruleBlocks: { heading: string; content: string }[] = [];
     const cfg = m as Match;
-    if (cfg.use_global_rules) {
-      const { data: secs } = await publicDb.from('rule_sections').select('title, content').is('alliance_id', null).eq('is_active', true).order('order_index');
-      (secs as Sec[] | null)?.forEach((s) => ruleBlocks.push({ heading: `📜 ${s.title}`, content: s.content }));
-    }
-    if (cfg.rules_alliance_id) {
-      const { data: secs } = await publicDb.from('rule_sections').select('title, content').eq('alliance_id', cfg.rules_alliance_id).eq('is_active', true).order('order_index');
-      const list = (secs as Sec[] | null) ?? [];
-      if (list.length) {
-        const alName = alliances[cfg.rules_alliance_id]?.name;
-        ruleBlocks.push({ heading: `🛡 Reglamento de ${alName ?? 'la alianza'}`, content: '' });
-        list.forEach((s) => ruleBlocks.push({ heading: s.title, content: s.content }));
-      }
-    }
-    if (cfg.custom_rules_text) {
-      ruleBlocks.push({ heading: '⚔️ Reglas exclusivas de esta partida', content: cfg.custom_rules_text });
-    }
-    if (!ruleBlocks.length) {
-      ruleBlocks.push({
-        heading: '📜 Reglamento de AllianceHub',
-        content: 'Al participar en las partidas de AllianceHub aceptas el reglamento completo disponible en la seccion Reglas. Las infracciones son sancionadas con strikes, penalizaciones de kills efectivas o suspensiones segun su gravedad. El uso de multicuentas, exploits o conducta toxica esta prohibido y puede resultar en ban permanente.',
-      });
-    }
+    const ruleBlocks = buildRuleBlocks({
+      useGlobalRules: cfg.use_global_rules,
+      allianceName: cfg.rules_alliance_id ? alliances[cfg.rules_alliance_id]?.name : null,
+      rulesAllianceId: cfg.rules_alliance_id,
+      customRulesText: cfg.custom_rules_text,
+    });
 
     // Equipos de la partida (si el staff los activo)
     let teams: Team[] = [];
@@ -288,7 +268,7 @@ export default function GamePage() {
         </p>
         <div style={{ marginTop: 12 }}>
           {m.status === 'open' && !isRegistered && !session && (
-            <Link to="/login"><Button>Identifícate para registrarte</Button></Link>
+            <Link to={`/login?redirect=${encodeURIComponent(`/registro?match=${slugSegment(m)}`)}`}><Button>Identifícate para registrarte</Button></Link>
           )}
           {m.status === 'open' && !isRegistered && session && (
             <Link to={`/registro?match=${slugSegment(m)}`}><Button>Registrarme</Button></Link>
@@ -561,15 +541,15 @@ function RuleGateModal({
               {b.content && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{b.content}</p>}
             </div>
           ))}
-          <p style={{ marginBottom: 0 }}>Desliza hasta el final y marca la casilla para confirmar que leiste y aceptas el reglamento.</p>
+          <p style={{ marginBottom: 0 }}>Marca la casilla para aceptar las reglas generales de AllianceHub y, si las hay, las de la alianza y las exclusivas de este evento.</p>
         </div>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0', color: colors.text, fontSize: 14 }}>
           <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} />
-          He leido y acepto el reglamento
+          Acepto las reglas generales y las de este evento
         </label>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <Button variant="ghost" onClick={onCancel}>Cancelar</Button>
-          <Button disabled={!checked || !scrolled} onClick={onConfirm}>Aceptar y continuar</Button>
+          <Button disabled={!checked} onClick={onConfirm}>Aceptar y continuar</Button>
         </div>
       </div>
     </div>

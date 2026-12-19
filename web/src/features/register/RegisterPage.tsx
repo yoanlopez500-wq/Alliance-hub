@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { publicDb, getSessionToken } from '../../lib/api';
+import { publicAnonDb as publicDb, getSessionToken } from '../../lib/api';
 import { usePlayerSession, useAnyPlayerId, getStoredPlayerName } from '../../lib/playerSession';
-import { getSanctionSummary, hasRuleConsent, setRuleConsent, type SanctionSummary } from '../../lib/sanctions';
+import { consentHash, getSanctionSummary, hasRuleConsent, setRuleConsent, type SanctionSummary } from '../../lib/sanctions';
 import { colors, styles } from '../../theme';
 import Button from '../../components/Button';
 import Loader from '../../components/Loader';
 import PushToggle from '../../components/PushToggle';
 import { isUuid, matchPath } from '../../lib/slugs';
+import { buildRuleBlocks, rulesFingerprint as makeRulesFingerprint } from '../../lib/rulesAcceptance';
 
 interface MatchInfo {
   id: string;
@@ -47,7 +48,8 @@ export default function RegisterPage() {
       const { data } = await publicDb.from('matches').select('id, slug')
         .eq(isUuid(matchParam) ? 'id' : 'slug', isUuid(matchParam) ? matchParam : matchParam.toLowerCase())
         .maybeSingle();
-      if (cancelled || !data) return;
+      if (cancelled) return;
+      if (!data) { setMatchNotFound(true); setPageLoading(false); return; }
       const row = data as { id: string; slug: string | null };
       setResolvedMatchId(row.id);
       if (row.slug && matchParam !== row.slug) {
@@ -69,12 +71,13 @@ export default function RegisterPage() {
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
+  const [matchNotFound, setMatchNotFound] = useState(false);
 
   const playerId = session?.playerId ?? null;
   const displayName = getStoredPlayerName() || (playerId ? 'Jugador ' + playerId : '');
   // Huella del documento de reglas: misma formula que GamePage, asi el
   // consentimiento dado al inscribirse vale tambien en la pagina de la partida.
-  const rulesFingerprint = ruleBlocks.map((b) => `${b.heading}\n${b.content}`).join('\n---\n');
+  const rulesFingerprint = makeRulesFingerprint(ruleBlocks);
 
   useEffect(() => {
     if (loading || !playerId || !matchId) return;
@@ -108,32 +111,14 @@ export default function RegisterPage() {
           }
           setMatch(mi);
 
-          // Documento de reglas de la partida (misma composicion que GamePage).
-          type Sec = { title: string; content: string };
-          const blocks: { heading: string; content: string }[] = [];
-          if (mi.use_global_rules) {
-            const { data: secs } = await publicDb.from('rule_sections').select('title, content').is('alliance_id', null).eq('is_active', true).order('order_index');
-            (secs as Sec[] | null)?.forEach((s) => blocks.push({ heading: `📜 ${s.title}`, content: s.content }));
-          }
-          if (mi.rules_alliance_id) {
-            const { data: secs } = await publicDb.from('rule_sections').select('title, content').eq('alliance_id', mi.rules_alliance_id).eq('is_active', true).order('order_index');
-            const list = (secs as Sec[] | null) ?? [];
-            if (list.length) {
-              blocks.push({ heading: `🛡 Reglamento de ${mi.alliance_name ?? 'la alianza'}`, content: '' });
-              list.forEach((s) => blocks.push({ heading: s.title, content: s.content }));
-            }
-          }
-          if (mi.custom_rules_text) {
-            blocks.push({ heading: '⚔️ Reglas exclusivas de esta partida', content: mi.custom_rules_text });
-          }
-          if (!blocks.length) {
-            blocks.push({
-              heading: '📜 Reglamento de AllianceHub',
-              content: 'Al participar en las partidas de AllianceHub aceptas el reglamento completo disponible en la seccion Reglas. Las infracciones son sancionadas con strikes, penalizaciones de kills efectivas o suspensiones segun su gravedad. El uso de multicuentas, exploits o conducta toxica esta prohibido y puede resultar en ban permanente.',
-            });
-          }
+          const blocks = buildRuleBlocks({
+            useGlobalRules: mi.use_global_rules,
+            allianceName: mi.alliance_name,
+            rulesAllianceId: mi.rules_alliance_id,
+            customRulesText: mi.custom_rules_text,
+          });
           setRuleBlocks(blocks);
-          const fp = blocks.map((b) => `${b.heading}\n${b.content}`).join('\n---\n');
+          const fp = makeRulesFingerprint(blocks);
 
           // Credenciales si ya está aprobado/confirmado
           if (st === 'confirmed' || st === 'approved') {
@@ -153,10 +138,10 @@ export default function RegisterPage() {
   }, [loading, playerId, matchId]);
 
   if (!matchParam) return <Navigate to="/" replace />;
-  if (!loading && !session) return <Navigate to="/login" replace />;
+  if (!loading && !session) return <Navigate to={`/login?redirect=${encodeURIComponent(`/registro?match=${matchParam}`)}`} replace />;
 
   async function doRegister() {
-    if (!playerId || !matchId) return;
+    if (!playerId || !matchId || submitting) return;
     setSubmitting(true);
     setError('');
     try {
@@ -164,6 +149,7 @@ export default function RegisterPage() {
         p_match_id: matchId,
         p_player_id: playerId,
         p_token: getSessionToken() || '',
+        p_rules_fingerprint: consentHash(playerId, matchId, rulesFingerprint),
       });
       if (rpcErr) throw rpcErr;
       setRuleConsent(playerId, matchId, rulesFingerprint);
@@ -192,10 +178,11 @@ export default function RegisterPage() {
     if (sanction?.isSanctioned) { setError('✖ ' + sanction.reason); return; }
     if (!match) { setError('✖ La información de la partida no está lista.'); return; }
     if (!playerId || !matchId) { setError('✖ Sesión o partida no encontrada.'); return; }
-    if (hasRuleConsent(playerId, matchId)) doRegister();
+    if (hasRuleConsent(playerId, matchId, rulesFingerprint)) doRegister();
     else { setConsentChecked(false); setConsentScrolled(false); setConsentOpen(true); }
   }
 
+  if (matchNotFound) return <div style={{ textAlign: 'center', padding: 48 }}><p style={{ color: colors.danger }}>Partida no encontrada</p></div>;
   if (loading || pageLoading) return <Loader />;
 
   const banned = sanction?.isSanctioned;
@@ -303,16 +290,16 @@ export default function RegisterPage() {
                   {b.content && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{b.content}</p>}
                 </div>
               ))}
-              <p style={{ marginBottom: 0 }}>Desliza hasta el final y marca la casilla para confirmar que leíste y aceptas el reglamento.</p>
+              <p style={{ marginBottom: 0 }}>Marca la casilla para aceptar las reglas generales de AllianceHub y, si las hay, las de la alianza y las exclusivas de este evento.</p>
             </div>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0', color: colors.text, fontSize: 14 }}>
               <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} />
-              He leído y acepto el reglamento
+              Acepto las reglas generales y las de este evento
             </label>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <Button variant="ghost" onClick={() => setConsentOpen(false)}>Cancelar</Button>
               <Button
-                disabled={!consentChecked || !consentScrolled}
+                disabled={!consentChecked}
                 onClick={() => {
                   setConsentOpen(false);
                   setRuleConsent(playerId!, matchId!, rulesFingerprint);

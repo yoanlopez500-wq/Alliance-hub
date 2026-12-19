@@ -156,7 +156,7 @@ function consentKey(playerId: number | string, matchId: string) {
   return `${STORAGE_KEY_PREFIX}${playerId}_${matchId}`;
 }
 
-function consentHash(playerId: number | string, matchId: string, rulesDoc = ''): string {
+export function consentHash(playerId: number | string, matchId: string, rulesDoc = ''): string {
   // rulesDoc: contenido del documento de reglas aceptado. Si el staff cambia las
   // reglas de la partida, el hash cambia y el consentimiento previo queda invalidado.
   const str = `${CONSENT_SALT}|${playerId}|${matchId}|${rulesDoc}`;
