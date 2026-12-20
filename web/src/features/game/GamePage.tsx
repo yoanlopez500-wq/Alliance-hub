@@ -38,7 +38,7 @@ type Match = {
   starts_at: string | null; image_url: string | null;
 };
 type Team = { id: string; name: string; color: string | null; sort_order: number; max_members: number | null };
-type TeamMember = { team_id: string; player_id: number; provisional?: boolean };
+type TeamMember = { team_id: string; player_id: number };
 type Alliance = { id: string; name: string; tag: string };
 
 /**
@@ -147,10 +147,8 @@ export default function GamePage() {
       ]);
       teams = (t as Team[] | null) ?? [];
       teamMembers = (tm as TeamMember[] | null) ?? [];
-      const { data: regs } = await publicDb.from('match_registrations').select('player_id,status,provisional_team_id').eq('match_id', m.id).in('status', ['confirmed', 'approved', 'pending']);
-      const regRows = (regs as { player_id:number;status:string;provisional_team_id:string|null }[]|null) ?? [];
-      teamRegs = regRows.filter(r=>r.status!=='pending').map(r=>r.player_id);
-      regRows.filter(r=>r.status==='pending'&&r.provisional_team_id).forEach(r=>teamMembers.push({team_id:r.provisional_team_id!,player_id:r.player_id,provisional:true}));
+      const { data: regs } = await publicDb.from('match_registrations').select('player_id').eq('match_id', m.id).in('status', ['confirmed', 'approved']);
+      teamRegs = ((regs as { player_id: number }[] | null) ?? []).map((r) => r.player_id);
       const ids = [...new Set([...teamMembers.map((x) => x.player_id), ...teamRegs])];
       if (ids.length) {
         const { data: ps } = await publicDb.from('players').select('id, current_username').in('id', ids);
@@ -297,7 +295,7 @@ export default function GamePage() {
             <Link to={`/registro?match=${slugSegment(m)}`}><Button>Registrarme</Button></Link>
           )}
           {confirmed && <span style={badgeStyle('rgba(76,175,80,0.15)', colors.success)}>✓ Registrado</span>}{' '}
-          {me.regStatus === 'pending' && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')}>✅ Enlistado provisional · verificación final pendiente</span>}
+          {me.regStatus === 'pending' && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')}>⏳ Esperando aprobacion</span>}
           {session && (
             <button onClick={() => shareMatch(m, typeNames.get(m.match_type ?? '') ?? m.match_type)} style={{ ...styles.btnGhost, marginLeft: 8 }}>
               {copied ? '✓ Copiado' : '📋 Copiar invitación'}
@@ -339,7 +337,7 @@ export default function GamePage() {
       )}
       {showWaiting && (
         <div style={{ ...styles.card, marginTop: 20 }}>
-          <p style={{ color: '#ffd54f', margin: 0 }}>✅ Ya estás en la plantilla provisional: abajo ves tu equipo y tus rivales. Falta la verificación final de un admin/líder; al confirmarte se desbloquea la contraseña. El provisional no ocupa cupo oficial.</p>
+          <p style={{ color: '#ffd54f', margin: 0 }}>⏳ Tu solicitud está pendiente de confirmación. Todavía no formas parte de la plantilla oficial ni ocupas cupo: un admin debe aprobarte y asignarte equipo.</p>
         </div>
       )}
       {confirmed && !sanctioned && (
@@ -579,7 +577,7 @@ function RuleGateModal({
 function TeamsBlock({ matchId, teams, members, names, regs, myPlayerId, canPick, reload }: {
   matchId: string;
   teams: { id: string; name: string; color: string | null; sort_order: number; max_members: number | null }[];
-  members: TeamMember[];
+  members: { team_id: string; player_id: number }[];
   names: Record<number, string>;
   regs: number[];
   myPlayerId: number | null;
@@ -631,15 +629,15 @@ function TeamsBlock({ matchId, teams, members, names, regs, myPlayerId, canPick,
       <h3 style={{ color: colors.text, marginTop: 0 }}>🛡 Equipos</h3>
       {teams.length === 0 && <p style={{ color: colors.muted, margin: 0 }}>Los equipos de esta partida aún no se han configurado.</p>}
       {teams.map((t) => {
-        const roster = members.filter((x) => x.team_id === t.id); const official = roster.filter(x=>!x.provisional); const provisional = roster.filter(x=>x.provisional);
-        const full = t.max_members !== null && roster.filter(x=>!x.provisional).length >= t.max_members;
+        const roster = members.filter((x) => x.team_id === t.id);
+        const full = t.max_members !== null && roster.length >= t.max_members;
         return (
           <div key={t.id} style={{ marginBottom: 12, padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${full ? colors.warning : colors.border}` }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <strong style={{ flex: 1, color: colors.text, fontSize: 14 }}>
                 {t.color ? <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: t.color, marginRight: 6 }} /> : null}
                 {t.name}
-                <span style={{ fontWeight: 400, color: full ? colors.warning : colors.muted }}> · {official.length}{t.max_members !== null ? `/${t.max_members}` : ''}{provisional.length ? ` + ${provisional.length} provisional${provisional.length>1?'es':''}` : ''}{full ? ' (lleno)' : ''}</span>
+                <span style={{ fontWeight: 400, color: full ? colors.warning : colors.muted }}> · {roster.length}{t.max_members !== null ? `/${t.max_members}` : ''}{full ? ' (lleno)' : ''}</span>
               </strong>
               {canPick && myTeam !== t.id && (
                 <Button disabled={busy || full} onClick={() => join(t.id)} style={{ padding: '4px 10px', fontSize: 12 }}>
@@ -653,7 +651,7 @@ function TeamsBlock({ matchId, teams, members, names, regs, myPlayerId, canPick,
             {roster.length === 0 && <p style={{ margin: 0, fontSize: 13, color: colors.muted }}>Sin miembros todavía.</p>}
             {roster.map((x) => (
               <p key={x.player_id} style={{ margin: '0 0 3px', fontSize: 13, color: colors.text }}>
-                • {names[x.player_id] ?? `#${x.player_id}`}{myPlayerId === x.player_id ? ' (tú)' : ''}{x.provisional ? ' ⏳ provisional' : ''}
+                • {names[x.player_id] ?? `#${x.player_id}`}{myPlayerId === x.player_id ? ' (tú)' : ''}
               </p>
             ))}
             {canPick && myTeam === t.id && (() => {
@@ -689,7 +687,7 @@ type DuoRequest = { id: string; from_player_id: number; to_player_id: number };
 function DuosBlock({ matchId, teams, members, names, regs, myPlayerId, canPick, closed, reload }: {
   matchId: string;
   teams: { id: string; name: string }[];
-  members: TeamMember[];
+  members: { team_id: string; player_id: number }[];
   names: Record<number, string>;
   regs: number[];
   myPlayerId: number | null;
