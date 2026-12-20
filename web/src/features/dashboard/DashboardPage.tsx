@@ -18,6 +18,7 @@ import { absoluteUrl, matchPath, slugify } from '../../lib/slugs';
 type Match = {
   id: string; slug: string | null; name: string; status: string; match_type: string | null;
   category: string | null; alliance_id: string | null; max_players: number | null;
+  alliance_a_id?: string | null; alliance_b_id?: string | null;
   created_at: string; event_id?: string | null; _fromAlliance?: boolean;
 };
 type MatchRequest = {
@@ -73,7 +74,7 @@ export default function DashboardPage() {
 
   const { data, loading, error, reload } = useApi<{ matches: Match[]; alliances: Alliance[]; requests: MatchRequest[]; externals: ExternalGame[]; externalRooms: ExternalRoom[]; events: MatchEvent[]; confirmedByMatch: Map<string, number> }>(async () => {
     const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }, { data: xrooms, error: e5 }, { data: evs, error: e6 }] = await Promise.all([
-      publicDb.from('public_matches_view').select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id').order('created_at', { ascending: false }).limit(50),
+      publicDb.from('public_matches_view').select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id').order('created_at', { ascending: false }).limit(50),
       publicDb.from('alliances').select('id, name, tag, verification_status'),
       publicDb.from('public_match_requests_view').select('id, name, description, match_type, max_players, status, created_at').order('created_at', { ascending: false }).limit(20),
       // Torneo aliado Batallon Supremay: republicado via partner-game-sync.
@@ -97,7 +98,7 @@ export default function DashboardPage() {
         const { data: player } = await publicDb.from('players').select('id, current_alliance_id').eq('id', pid).maybeSingle();
         if (player?.current_alliance_id) {
           const { data: am } = await publicDb.from('matches')
-            .select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
+            .select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id')
             .eq('alliance_id', player.current_alliance_id)
             .order('created_at', { ascending: false }).limit(50);
           const seen = new Set(matches.map((m) => m.id));
@@ -196,6 +197,7 @@ export default function DashboardPage() {
                   <MatchTypeBadge typeId={m.match_type} />
                   {m.category === 'batallon' && <span style={badgeStyle('rgba(156,39,176,0.15)', colors.purple)}>COMUNIDAD BATALLON</span>}
                   {m._fromAlliance && <span style={badgeStyle('rgba(79,195,247,0.15)', colors.info)}>DE TU ALIANZA</span>}
+                  {(m.match_type === 'duel' || m.alliance_a_id || m.alliance_b_id) && <span style={badgeStyle('rgba(255,143,0,0.15)', colors.accent)}>⚔️ VS DE ALIANZAS</span>}
                 </div>
                 <h3 style={{ color: colors.text, margin: '0 0 4px' }}>{m.name}{al ? ` [${al.tag}]` : ''}</h3>
                 {al && (
