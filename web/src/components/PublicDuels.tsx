@@ -120,14 +120,12 @@ export default function PublicDuels({
   if (duels.length === 0 && !showEmpty) return null;
 
   return (
-    <section aria-label="Retos y duelos entre alianzas" style={{ marginTop: 28 }}>
+    <section aria-label="Duelos entre alianzas" style={{ marginTop: 28 }}>
       <h2 style={{ color: colors.text, fontSize: 20, margin: '0 0 6px' }}>
-        ⚔️ Retos / Duelos entre alianzas
+        ⚔️ Duelos entre alianzas
       </h2>
       <p style={{ color: colors.muted, fontSize: 13, margin: '0 0 14px' }}>
-        Retos formales entre alianzas confirmadas (una reta, la otra acepta
-        o rechaza en el Panel). Un vs ya declarado con partida creada
-        aparece abajo, en Partidas, con su enlace de inscripción. ¿Lideras una?{' '}
+        Retos entre alianzas confirmadas. ¿Lideras una?{' '}
         <a href={PANEL_ALIANZAS_URL} style={{ color: colors.accent, fontWeight: 700 }}>
           Gestionar en Panel de Alianzas
         </a>{' '}

@@ -126,9 +126,7 @@ export default function GamePage() {
     // el servidor vuelve a comprobar ID + inscripción + sanción en el RPC.
     let creds: { game_id: string | null; password: string | null } | null = null;
     const fingerprint = ruleBlocks.map((b) => `${b.heading}\n${b.content}`).join('\n---\n');
-    const regOk = m.requires_approval
-      ? me.regStatus === 'confirmed' || me.regStatus === 'approved'
-      : !!me.regStatus;
+    const regOk = me.regStatus === 'confirmed' || me.regStatus === 'approved';
     if (pid && regOk && !isPlayerSanctioned(me.player)
         && hasRuleConsent(pid, m.id, fingerprint) && getSessionToken()) {
       const { data: credData } = await publicDb.rpc('match_credentials', {
@@ -263,10 +261,8 @@ export default function GamePage() {
     allianceLabel = `⚔️ ${alliances[m.alliance_a_id].name} vs ${alliances[m.alliance_b_id].name}`;
   }
 
-  const showCredentials = !sanctioned && (
-    m.requires_approval ? confirmed : isRegistered
-  );
-  const showWaiting = !sanctioned && m.requires_approval && me.regStatus === 'pending';
+  const showCredentials = !sanctioned && confirmed;
+  const showWaiting = !sanctioned && me.regStatus === 'pending';
   const hasConsent = pid ? hasRuleConsent(pid, matchId, rulesFingerprint) : false;
   const gidClean = String(creds?.game_id || '').trim();
   const joinUrl = /^\d{5,}$/.test(gidClean) ? `https://www.supremacy1914.es/game.php?bust=1#/game_info/:gameID=${gidClean}` : null;
@@ -341,7 +337,7 @@ export default function GamePage() {
       )}
       {showWaiting && (
         <div style={{ ...styles.card, marginTop: 20 }}>
-          <p style={{ color: '#ffd54f', margin: 0 }}>⏳ Tu registro esta pendiente de aprobacion por un administrador.</p>
+          <p style={{ color: '#ffd54f', margin: 0 }}>⏳ Tu solicitud está pendiente de confirmación. Todavía no formas parte de la plantilla oficial ni ocupas cupo: un admin debe aprobarte y asignarte equipo.</p>
         </div>
       )}
       {confirmed && !sanctioned && (
@@ -433,7 +429,7 @@ function Registrations({ matchId }: { matchId: string }) {
   const { data, loading } = useApi<Reg[]>(async () => {
     const { data: regs, error } = await publicDb.from('match_registrations')
       .select('player_id, nation, registered_at')
-      .eq('match_id', matchId).eq('status', 'confirmed')
+      .eq('match_id', matchId).in('status', ['confirmed', 'approved'])
       .order('registered_at', { ascending: false });
     if (error) throw new Error(error.message);
     const list = ((regs as Reg[] | null) ?? []).map((r) => ({ ...r, id: r.player_id }));

@@ -161,15 +161,16 @@ export default function RegisterPage() {
       setRuleConsent(playerId, matchId, rulesFingerprint);
       try { localStorage.setItem('ah2_last_registered_match', matchId); } catch { /* noop */ }
 
-      if (match?.requires_approval) {
-        setSuccess('✓ Solicitud enviada. Espera aprobación del admin.');
+      if (regStatus === 'pending' || match?.requires_approval) {
+        // Vs de alianzas: externo a ambas queda aplicado, pendiente de
+        // confirmación; no entra en plantilla hasta que un admin lo apruebe.
+        setSuccess('⏳ Solicitud enviada. Quedas pendiente de confirmación: un admin debe aprobarte y asignarte equipo antes de entrar en la plantilla.');
         setRegStatus('pending');
       } else {
         setSuccess('✓ ¡Registrado! Redirigiendo…');
         setRegStatus('confirmed');
         setTimeout(() => navigate(match ? matchPath(match) : '/partidas'), 1500);
       }
-      void regStatus;
     } catch (e: any) {
       setError('✖ Error: ' + (e.message || 'desconocido'));
     } finally {
