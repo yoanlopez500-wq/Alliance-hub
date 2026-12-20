@@ -164,7 +164,7 @@ export default function RegisterPage() {
       if (regStatus === 'pending' || match?.requires_approval) {
         // Vs de alianzas: externo a ambas queda aplicado, pendiente de
         // confirmación; no entra en plantilla hasta que un admin lo apruebe.
-        setSuccess('⏳ Solicitud enviada. Quedas pendiente de confirmación: un admin debe aprobarte y asignarte equipo antes de entrar en la plantilla.');
+        setSuccess('✅ Ya estás enlistado en la plantilla provisional. Puedes ver tu equipo y rivales; falta verificación final de un admin/líder para ver la contraseña.'); setTimeout(() => navigate(match ? matchPath(match) : '/partidas'), 1800);
         setRegStatus('pending');
       } else {
         setSuccess('✓ ¡Registrado! Redirigiendo…');
@@ -247,7 +247,7 @@ export default function RegisterPage() {
         {/* Esperando aprobación */}
         {!banned && regStatus === 'pending' && (
           <div style={{ textAlign: 'center', color: colors.warning }}>
-            <p style={{ fontWeight: 700 }}>⏳ Tu solicitud está pendiente de aprobación.</p>
+            <p style={{ fontWeight: 700 }}>✅ Ya estás enlistado provisionalmente.</p><p>Verificación final pendiente: la contraseña se desbloquea al confirmarte.</p>{match && <Button onClick={() => navigate(matchPath(match))}>Ver mi equipo y rivales</Button>}
           </div>
         )}
 
