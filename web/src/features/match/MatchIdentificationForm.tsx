@@ -28,7 +28,8 @@ import {
   type IdentificationFormInput,
 } from '../../lib/matchIdentification';
 import IdentificationFormFields from './IdentificationFormFields';
-import { isUuid, matchIdentificationPath } from '../../lib/slugs';
+import { matchIdentificationPath } from '../../lib/slugs';
+import { matchDateLabel, STATUS_LABELS } from '../../lib/format';
 import MatchIdentificationRoster from './MatchIdentificationRoster';
 
 interface MatchInfo {
@@ -36,6 +37,10 @@ interface MatchInfo {
   slug: string | null;
   name: string;
   identification_form_enabled: boolean;
+  status?: string;
+  starts_at?: string | null; starts_mode?: string | null;
+  starts_label?: string | null; map_name?: string | null;
+  game_speed?: string | null; image_url?: string | null;
 }
 
 export default function MatchIdentificationForm() {
@@ -55,12 +60,11 @@ export default function MatchIdentificationForm() {
     let cancelled = false;
     (async () => {
       if (!param) return;
-      // Acepta slug con nombre y el uuid viejo (redirige al slug).
-      const { data } = await publicDb
-        .from('matches')
-        .select('id, slug, name, identification_form_enabled')
-        .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
-        .maybeSingle();
+      // Info mínima por RPC: solo si el formulario está activo y la
+      // partida no es borrador/cancelada/finalizada.
+      const { data } = await publicDb.rpc('match_identification_info', {
+        p_ref: param,
+      });
       if (!cancelled) {
         const m = (data as MatchInfo | null) ?? null;
         setMatch(m);
@@ -122,7 +126,18 @@ export default function MatchIdentificationForm() {
   return (
     <div style={{ maxWidth: 560, margin: '0 auto', padding: 16 }}>
       <h1 style={{ color: colors.text, margin: '0 0 4px' }}>Identifícate para esta partida</h1>
-      <p style={{ color: colors.muted, margin: '0 0 16px' }}>{match.name}</p>
+      {match.image_url && (
+        <img src={match.image_url} alt="" style={{ width: '100%', borderRadius: 12, marginBottom: 12, display: 'block' }} />
+      )}
+      <p style={{ color: colors.muted, margin: '0 0 4px' }}>
+        {match.name}
+        {match.status ? ` · ${STATUS_LABELS[match.status] ?? match.status}` : ''}
+      </p>
+      <p style={{ color: colors.muted, margin: '0 0 16px', fontSize: 13 }}>
+        📅 {matchDateLabel(match)}
+        {match.map_name ? ` · 🗺️ ${match.map_name}` : ''}
+        {match.game_speed ? ` · ⏩ ${match.game_speed}` : ''}
+      </p>
 
       {match.identification_form_enabled ? (
         <form onSubmit={onSubmit} style={{ display: 'grid', gap: 10 }}>

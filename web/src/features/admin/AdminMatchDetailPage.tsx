@@ -6,8 +6,8 @@ import AdminGate from '../../components/AdminGate';
 import { useAdmin, loadAlliances, allianceById, badge, isSuperadminRole, isStaffRole, type Alliance } from '../../lib/admin';
 import { getSanctionSummary, isPlayerSanctioned, type PlayerSanctionState } from '../../lib/sanctions';
 import { compareMatchResults } from '../../lib/ranking';
-import { formatDate, formatDateTime, matchDateLabel } from '../../lib/format';
-import { uploadMatchCover } from '../../lib/image';
+import { formatDate, formatDateTime, matchDateLabel, STATUS_LABELS } from '../../lib/format';
+import { uploadMatchCover, deleteMatchCover } from '../../lib/image';
 import { colors, styles } from '../../theme';
 import { useMatchTypes, MatchTypeBadge } from '../../lib/matchTypes';
 import Button from '../../components/Button';
@@ -69,6 +69,7 @@ function MatchDetail() {
   }, [staff, admin]);
 
   const [match, setMatch] = useState<Match | null>(null);
+  const [credsLoaded, setCredsLoaded] = useState(false);
   const [alliances, setAlliances] = useState<Alliance[]>([]);
   const [events, setEvents] = useState<{ id: string; name: string }[]>([]);
   const [regs, setRegs] = useState<Reg[] | null>(null);
@@ -129,6 +130,7 @@ function MatchDetail() {
       try {
         const code = await getOrCreateNamedShortLink(
           identificationFormUrl(match), matchShortLinkName(match, 'identification'), match.id,
+          undefined, { secretSuffix: match.is_private },
         );
         if (!cancelled) {
           setFormShortCode(code);
@@ -247,7 +249,8 @@ function MatchDetail() {
     const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').eq('id', matchId).single();
     if (error || !data) { setNotFound(true); return; }
     // game_id/password/share_token solo por RPC con permiso en servidor.
-    const { data: creds } = await publicDb.rpc('match_admin_credentials', { p_match_id: matchId });
+    const { data: creds, error: credErr } = await publicDb.rpc('match_admin_credentials', { p_match_id: matchId });
+    setCredsLoaded(!credErr && creds != null);
     setMatch({ ...(data as any), ...((creds as any) || {}) } as Match);
   }, [matchId]);
 
@@ -378,6 +381,11 @@ function MatchDetail() {
     if (String(fd.get('starts_mode') || 'tba') === 'exact' && !String(fd.get('starts_at') || '')) {
       say('Fecha exacta: elige fecha y hora o cambia el modo.'); return;
     }
+    const newPassword = String(fd.get('password') || '');
+    if (newPassword.length >= 3
+        && String(fd.get('description') || '').includes(newPassword)) {
+      say('La descripción contiene la contraseña exacta. Quítala.'); return;
+    }
     const maxP = parseInt(String(fd.get('max_players') || ''));
     if (String(fd.get('max_players') || '') && (!maxP || maxP <= 0)) {
       say('El cupo debe ser positivo.'); return;
@@ -403,6 +411,7 @@ function MatchDetail() {
       rules_alliance_id: String(fd.get('rules_alliance_id') || '') || null,
       custom_rules_text: customNew.trim() || null,
       status: 'draft',
+      is_private: fd.get('is_private') === 'on',
       created_by: admin?.id,
       // Oficial = arbitraje staff; el trigger rechaza a no-staff de todos modos.
       is_official: staff ? fd.get('is_official') === 'on' : false,
@@ -414,7 +423,7 @@ function MatchDetail() {
 
   // ---- Acciones de partida ----
   async function updateStatus(newStatus: string) {
-    if (!window.confirm('Cambiar a ' + newStatus + '?')) return;
+    if (!window.confirm(`¿Cambiar el estado a ${STATUS_LABELS[newStatus] ?? newStatus}?`)) return;
     const { error } = await publicDb.from('matches').update({ status: newStatus }).eq('id', matchId);
     if (error) say('Error: ' + error.message); else { say('Estado actualizado'); loadMatch(); }
   }
@@ -423,6 +432,7 @@ function MatchDetail() {
     await publicDb.from('match_winners').delete().eq('match_id', matchId);
     const { error } = await publicDb.from('matches').delete().eq('id', matchId);
     if (error) { say('Error: ' + error.message); return; }
+    void deleteMatchCover(match?.image_url).catch(() => undefined);
     say('Eliminada');
     setTimeout(() => navigate('/admin/partidas'), 700);
   }
@@ -437,8 +447,26 @@ function MatchDetail() {
     if (editMatch.duo_mode && editMatch.max_players && editMatch.max_players % 2 !== 0) {
       say('En modo dúos el cupo debe ser par.'); return;
     }
+    if (credsLoaded && editMatch.password && editMatch.password.length >= 3
+        && ((editMatch.description ?? '').includes(editMatch.password)
+          || (editMatch.custom_rules_text ?? '').includes(editMatch.password))) {
+      say('La descripción o las reglas contienen la contraseña exacta. Quítala.'); return;
+    }
+    if (match && Boolean(match.is_private) !== Boolean(editMatch.is_private)
+        && !window.confirm(editMatch.is_private
+          ? '🔒 Al pasar a privada se rota el token y se revocan los enlaces cortos públicos. ¿Seguir?'
+          : '🌐 Al pasar a pública se rota el token y se revocan los enlaces de invitación con token. ¿Seguir?')) {
+      return;
+    }
+    const oldImage = match?.image_url ?? null;
     const { error } = await publicDb.from('matches').update({
-      name: editMatch.name, game_id: editMatch.game_id, password: editMatch.password,
+      name: editMatch.name,
+      // Si las credenciales no cargaron, no se tocan (no borrar en vacío).
+      ...(credsLoaded
+        ? { game_id: editMatch.game_id, password: editMatch.password }
+        : {}),
+      status: editMatch.status,
+      is_private: Boolean(editMatch.is_private),
       match_type: editMatch.match_type, max_players: editMatch.max_players,
       event_id: editMatch.event_id || null,
       description: editMatch.description, alliance_id: editMatch.alliance_id,
@@ -456,7 +484,13 @@ function MatchDetail() {
       game_speed: editMatch.game_speed?.trim() || null,
       image_url: editMatch.image_url || null,
     }).eq('id', matchId);
-    if (error) say('Error: ' + error.message); else { say('Partida actualizada'); setEditMatch(null); loadMatch(); }
+    if (error) say('Error: ' + error.message);
+    else {
+      if (oldImage && oldImage !== editMatch.image_url) {
+        void deleteMatchCover(oldImage).catch(() => undefined);
+      }
+      say('Partida actualizada'); setEditMatch(null); loadMatch();
+    }
   }
 
   // ---- Registrations CRUD ----
@@ -737,7 +771,10 @@ function MatchDetail() {
                   finally { setImgBusy(false); }
                 }} />
             </label>
-            {newImageUrl && <Button type="button" variant="ghost" onClick={() => setNewImageUrl('')}>Quitar</Button>}
+            {newImageUrl && <Button type="button" variant="ghost" onClick={() => {
+            void deleteMatchCover(newImageUrl).catch(() => undefined);
+            setNewImageUrl('');
+          }}>Quitar</Button>}
           </div>
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Plantilla de reglamento de la partida</p>
@@ -780,6 +817,14 @@ function MatchDetail() {
               🏛 Oficial AllianceHub (arbitrada por staff, cuenta en el ranking oficial)
             </label>
           )}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 12px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
+            <input type="checkbox" name="is_private" defaultChecked />
+            🔒 Privada (solo con enlace de invitación; desmárcala solo si debe salir pública al abrirla)
+          </label>
+          <p style={{ fontSize: 12, color: colors.muted, margin: '0 0 12px' }}>
+            Se crea como 📝 borrador: nadie la ve ni puede inscribirse hasta que la abras.
+            Una interna no sale en la lista pública aunque no sea privada.
+          </p>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 0 12px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
             <input type="checkbox" name="use_teams" />
             🛡 Usar equipos en esta partida (los jugadores podrán elegir equipo)
@@ -827,10 +872,23 @@ function MatchDetail() {
                 <MatchTypeBadge typeId={match.match_type} />
                 {match.is_official && <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: 'rgba(255,213,79,0.15)', color: colors.warning }}>🏛 Oficial</span>}
                 {match.csv_imported && <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: 'rgba(129,199,132,0.15)', color: colors.success }}>✓ CSV</span>}
+                {match.is_private && <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: 'rgba(244,67,54,0.15)', color: '#ef9a9a' }}>🔒 Privada</span>}
+                {match.match_type === 'internal' && <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: 'rgba(120,144,156,0.2)', color: '#b0bec5' }}>🏠 Interna</span>}
               </div>
+              <p style={{ margin: '6px 0 0', fontSize: 13, color: colors.muted }}>
+                📅 {matchDateLabel(match)}
+                {match.map_name ? ` · 🗺️ ${match.map_name}` : ''}
+                {match.game_speed ? ` · ⏩ ${match.game_speed}` : ''}
+              </p>
             </div>
             <Link to="/admin/partidas" style={{ ...styles.btnGhost, padding: '6px 12px', fontSize: 12, textDecoration: 'none' }}>&larr; Volver</Link>
           </div>
+          {match.image_url && <img src={match.image_url} alt="" style={{ width: '100%', borderRadius: 12, marginBottom: 12, display: 'block' }} />}
+          {!credsLoaded && (
+            <p style={{ fontSize: 12, color: colors.warning, margin: '0 0 10px' }}>
+              ⚠️ No se pudieron cargar el ID/contraseña: al editar no se tocarán los guardados.
+            </p>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, fontSize: 13 }}>
             {[['ID Juego', match.game_id || '-'], ['Max', match.max_players || '-'], ['Creada', formatDate(match.created_at)], ['Alianza', alli?.name ?? 'Ninguna'], ['Password', match.password || '-']].map(([l, v]) => (
               <div key={l} style={{ background: colors.bg, borderRadius: 8, padding: 10 }}>
@@ -1182,7 +1240,18 @@ function MatchDetail() {
             <option value="in_progress">⚔️ En curso</option>
             <option value="finished">🏁 Finalizada</option>
             <option value="cancelled">🚫 Cancelada</option>
+            <option value="archived">🗄️ Archivada</option>
           </Select>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 4px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!editMatch.is_private}
+              onChange={(e) => setEditMatch({ ...editMatch, is_private: e.target.checked })} />
+            🔒 Privada (solo con enlace de invitación; cambiarlo rota el token y revoca enlaces)
+          </label>
+          {!credsLoaded && (
+            <p style={{ fontSize: 12, color: colors.warning }}>
+              ⚠️ ID/contraseña no cargados: guardar no los borrará.
+            </p>
+          )}
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Plantilla de reglamento de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>

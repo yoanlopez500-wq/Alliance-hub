@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { playerPath } from '../../lib/slugs';
 import { publicDb, edgeCallAuthed } from '../../lib/api';
 import { colors } from '../../theme';
-import { formatDate } from '../../lib/format';
+import { formatDate , matchDateLabel, STATUS_LABELS } from '../../lib/format';
 import AdminGate from '../../components/AdminGate';
 import Button from '../../components/Button';
 import { Input, Select, TextArea } from '../../components/Field';
@@ -24,7 +24,10 @@ interface MembershipReq { id: string; player_id: number; requested_at: string }
 interface Player { id: number; slug: string | null; current_username: string }
 interface MemberStat { player: Player; kd: number; kills: number; deaths: number; games: number; score: number; membershipId?: string }
 interface Duel { id: string; name: string; status: string; created_at: string; max_players: number | null }
-interface Match { id: string; name: string; status: string; match_type: string; created_at: string; max_players: number | null }
+interface Match { id: string; name: string; status: string; match_type: string; created_at: string; max_players: number | null;
+  slug?: string | null; is_private?: boolean; starts_at?: string | null;
+  starts_mode?: string | null; starts_label?: string | null;
+  map_name?: string | null; game_speed?: string | null; image_url?: string | null }
 
 const cardStyle: React.CSSProperties = { background: colors.cardAlt, border: `1px solid ${colors.border}`, borderRadius: 12, padding: 16 };
 // (los botones de accion de miembro viven en index.css: .ah-member-action)
@@ -299,9 +302,9 @@ function LeaderDashboard() {
   const loadDuels = useCallback(async () => {
     if (!myAllianceId) return;
     try {
-      const { data: duelsA } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
+      const { data: duelsA } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
         .eq('alliance_a_id', myAllianceId).eq('match_type', 'duel').order('created_at', { ascending: false });
-      const { data: duelsB } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
+      const { data: duelsB } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
         .eq('alliance_b_id', myAllianceId).eq('match_type', 'duel').order('created_at', { ascending: false });
       const map = new Map<string, Duel>();
       [...((duelsA as Duel[]) || []), ...((duelsB as Duel[]) || [])].forEach((d) => map.set(d.id, d));
@@ -315,7 +318,7 @@ function LeaderDashboard() {
   const loadAllianceMatches = useCallback(async () => {
     if (!myAllianceId) return;
     try {
-      const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
+      const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url')
         .eq('alliance_id', myAllianceId).order('created_at', { ascending: false });
       if (error) throw error;
       setMatches((data as Match[]) || []);
@@ -620,7 +623,11 @@ function LeaderDashboard() {
                     <strong>{d.name}</strong>
                     <span style={{ background: meta.color + '20', color: meta.color, padding: '2px 8px', borderRadius: 6, fontSize: 11, fontWeight: 700 }}>{meta.label}</span>
                   </div>
-                  <p style={{ fontSize: 12, color: colors.muted, margin: 0 }}>{formatDate(d.created_at)} | Max: {d.max_players || '-'}</p>
+                  {(d as any).image_url && <img src={(d as any).image_url} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 8, display: 'block' }} />}
+                  <p style={{ fontSize: 12, color: colors.muted, margin: 0 }}>
+                    📅 {matchDateLabel(d as any)}{(d as any).map_name ? ` · 🗺️ ${(d as any).map_name}` : ''}{(d as any).game_speed ? ` · ⏩ ${(d as any).game_speed}` : ''}
+                    {(d as any).is_private ? ' · 🔒 Privada' : ''} | Max: {d.max_players || '-'}
+                  </p>
                 </div>
               );
             })}
@@ -636,10 +643,14 @@ function LeaderDashboard() {
               return (
                 <Link key={m.id} to={'/admin/partida?id=' + m.id} style={{ textDecoration: 'none', color: 'inherit' }}>
                   <div style={{ ...cardStyle, transition: 'opacity 0.15s' }} onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.85')} onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}>
+                    {(m as any).image_url && <img src={(m as any).image_url} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 8, display: 'block' }} />}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div>
                         <h3 style={{ margin: 0, fontSize: 15 }}>{m.name || 'Partida'}</h3>
-                        <p style={{ fontSize: 12, color: colors.muted, margin: '4px 0 0' }}>{formatDate(m.created_at)} | Max: {m.max_players || '-'} jugadores</p>
+                        <p style={{ fontSize: 12, color: colors.muted, margin: '4px 0 0' }}>
+                          📅 {matchDateLabel(m as any)}{(m as any).map_name ? ` · 🗺️ ${(m as any).map_name}` : ''}{(m as any).game_speed ? ` · ⏩ ${(m as any).game_speed}` : ''}
+                          {(m as any).is_private ? ' · 🔒 Privada' : ''} | Max: {m.max_players || '-'} jugadores
+                        </p>
                       </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <MatchTypeBadge typeId={m.match_type} />

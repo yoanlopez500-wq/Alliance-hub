@@ -23,6 +23,7 @@ export const STATUS_LABELS: Record<string, string> = {
   finished: 'FINALIZADA',
   cancelled: 'CANCELADA',
   draft: 'BORRADOR',
+  archived: 'ARCHIVADA',
 };
 
 /** Etiqueta pública de fecha: la etiqueta editable manda; si no,
@@ -40,6 +41,7 @@ export function matchDateLabel(m: {
       return d.toLocaleString('es-ES', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
         hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York',
+        timeZoneName: 'short',
       });
     }
   }
@@ -47,6 +49,8 @@ export function matchDateLabel(m: {
 }
 
 export const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
+  draft: { bg: 'rgba(255,183,77,0.16)', color: '#ffb74d' },
+  archived: { bg: 'rgba(120,144,156,0.2)', color: '#b0bec5' },
   open: { bg: 'rgba(76,175,80,0.15)', color: '#81c784' },
   closed: { bg: 'rgba(158,158,158,0.18)', color: '#bdbdbd' },
   cancelled: { bg: 'rgba(244,67,54,0.15)', color: '#ef9a9a' },

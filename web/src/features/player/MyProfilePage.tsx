@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { publicDb, getSessionToken } from '../../lib/api';
+import { matchDateLabel, STATUS_LABELS } from '../../lib/format';
 import { usePlayerSession, getStoredPlayerName } from '../../lib/playerSession';
 import { colors } from '../../theme';
 import Badge from '../../components/Badge';
@@ -16,7 +17,10 @@ interface MyRegistration {
   id: string;
   status: string;
   registered_at: string;
-  match: { id: string; slug: string | null; name: string; status: string; match_type: string } | null;
+  match: { id: string; slug: string | null; name: string; status: string;
+    match_type: string; starts_at?: string | null; starts_mode?: string | null;
+    starts_label?: string | null; map_name?: string | null;
+    game_speed?: string | null; image_url?: string | null } | null;
 }
 
 interface MembershipRow {
@@ -48,11 +52,9 @@ export default function MyProfilePage() {
     if (loading || !playerId) return;
     let cancelled = false;
     (async () => {
-      const { data: regData } = await publicDb.from('match_registrations')
-        .select('id, status, registered_at, match:matches(id, slug, name, status, match_type)')
-        .eq('player_id', playerId)
-        .order('registered_at', { ascending: false })
-        .limit(20);
+      const { data: regData } = await publicDb.rpc('player_my_registrations', {
+        p_token: getSessionToken(),
+      });
       if (!cancelled) setRegs((regData as unknown as MyRegistration[]) ?? []);
       const { data: memData } = await publicDb.from('alliance_memberships')
         .select('id, alliance_id, status, alliance:alliances(id, slug, name, tag)')
@@ -109,8 +111,16 @@ export default function MyProfilePage() {
         ) : (
           activeRegs.map((r) => (
             <div key={r.id} style={{ ...cardStyle, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              {r.match!.image_url && (
+                <img src={r.match!.image_url} alt="" style={{ width: 72, height: 48, objectFit: 'cover', borderRadius: 8 }} />
+              )}
               <div style={{ flex: 1, minWidth: 160 }}>
                 <Link to={matchPath(r.match!)} style={{ color: colors.text, fontWeight: 700 }}>{r.match!.name}</Link>
+                <p style={{ color: colors.muted, fontSize: 12, margin: '2px 0 0' }}>
+                  {STATUS_LABELS[r.match!.status] ?? r.match!.status} · 📅 {matchDateLabel(r.match!)}
+                  {r.match!.map_name ? ` · 🗺️ ${r.match!.map_name}` : ''}
+                  {r.match!.game_speed ? ` · ⏩ ${r.match!.game_speed}` : ''}
+                </p>
                 <p style={{ color: colors.muted, fontSize: 12, margin: '2px 0 0' }}>
                   Inscrito el {new Date(r.registered_at).toLocaleDateString('es-ES')}
                 </p>

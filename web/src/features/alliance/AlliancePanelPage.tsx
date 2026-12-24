@@ -8,6 +8,7 @@ import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
 import Badge from '../../components/Badge';
 import { MatchTypeBadge } from '../../lib/matchTypes';
+import { matchDateLabel, STATUS_LABELS } from '../../lib/format';
 
 interface Alliance { id: string; name: string; tag: string; description: string | null }
 interface Membership {
@@ -17,9 +18,13 @@ interface Membership {
 }
 interface MatchRow {
   id: string;
+  slug: string | null;
   name: string;
   status: string;
   match_type: string;
+  starts_at: string | null; starts_mode: string | null;
+  starts_label: string | null; map_name: string | null;
+  game_speed: string | null; image_url: string | null;
 }
 interface MemberRow {
   id: number;
@@ -69,7 +74,7 @@ export default function AlliancePanelPage() {
   const loadMatches = useCallback(async (allianceId: string) => {
     try {
       const { data } = await publicDb.from('public_matches_view')
-        .select('id, name, status, match_type')
+        .select('id, slug, name, status, match_type, starts_at, starts_mode, starts_label, map_name, game_speed, image_url')
         .eq('alliance_id', allianceId)
         .eq('is_private', false)
         .order('created_at', { ascending: false })
@@ -235,17 +240,23 @@ export default function AlliancePanelPage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {matches.map((m) => (
-                <div key={m.id} style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div key={m.id} style={{ ...cardStyle }}>
+                  {m.image_url && <img src={m.image_url} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 8, display: 'block' }} />}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                   <div>
                     <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
-                      <Badge label={m.status} tone={m.status === 'open' ? 'warning' : m.status === 'finished' ? 'active' : 'global'} />
+                      <Badge label={STATUS_LABELS[m.status] ?? m.status} tone={m.status === 'open' ? 'warning' : m.status === 'finished' ? 'active' : 'global'} />
                       <MatchTypeBadge typeId={m.match_type} />
                     </div>
                     <strong>{m.name}</strong>
+                    <p style={{ margin: '4px 0 0', fontSize: 12, color: colors.muted }}>
+                      📅 {matchDateLabel(m)}{m.map_name ? ` · 🗺️ ${m.map_name}` : ''}{m.game_speed ? ` · ⏩ ${m.game_speed}` : ''}
+                    </p>
                   </div>
-                  <Link to={'/partidas/' + m.id} style={{ textDecoration: 'none' }}>
+                  <Link to={'/partidas/' + (m.slug ?? m.id)} style={{ textDecoration: 'none' }}>
                     <Button style={{ fontSize: 12 }}>Ver</Button>
                   </Link>
+                  </div>
                 </div>
               ))}
             </div>

@@ -10,6 +10,7 @@ import Loader from '../../components/Loader';
 import PushToggle from '../../components/PushToggle';
 import { isUuid, matchPath } from '../../lib/slugs';
 import { buildRuleBlocks, rulesFingerprint as makeRulesFingerprint } from '../../lib/rulesAcceptance';
+import { matchDateLabel, STATUS_LABELS } from '../../lib/format';
 
 interface MatchInfo {
   id: string;
@@ -23,6 +24,10 @@ interface MatchInfo {
   use_global_rules?: boolean;
   rules_alliance_id?: string | null;
   custom_rules_text?: string | null;
+  is_private?: boolean;
+  starts_at?: string | null; starts_mode?: string | null;
+  starts_label?: string | null; map_name?: string | null;
+  game_speed?: string | null; image_url?: string | null;
 }
 
 type RegStatus = 'confirmed' | 'approved' | 'pending' | 'rejected' | null;
@@ -36,27 +41,38 @@ export default function RegisterPage() {
   // ?match=<slug-con-nombre> (antes uuid; el uuid viejo sigue valiendo
   // y se canonicaliza al slug).
   const matchParam = params.get('match');
+  const shareToken = params.get('token')
+    || (matchParam && typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(`ah_token_${matchParam}`) : null);
   const [resolvedMatchId, setResolvedMatchId] = useState<string | null>(
     matchParam && isUuid(matchParam) ? matchParam : null,
   );
   const matchId = resolvedMatchId;
+  const [privateGate, setPrivateGate] = useState(false);
   useEffect(() => {
     if (!matchParam) return;
     let cancelled = false;
     (async () => {
-      const { data } = await publicDb.from('matches').select('id, slug')
-        .eq(isUuid(matchParam) ? 'id' : 'slug', isUuid(matchParam) ? matchParam : matchParam.toLowerCase())
-        .maybeSingle();
+      const { data } = await publicDb.rpc('public_match_get', {
+        p_ref: matchParam, p_share_token: shareToken,
+        p_player_token: getSessionToken(),
+      });
       if (cancelled) return;
-      if (!data) { setMatchNotFound(true); setPageLoading(false); return; }
-      const row = data as { id: string; slug: string | null };
-      setResolvedMatchId(row.id);
-      if (row.slug && matchParam !== row.slug) {
-        navigate(`/registro?match=${row.slug}`, { replace: true });
+      const payload = data as {
+        found: boolean; private?: boolean;
+        match?: { id: string; slug: string | null };
+      } | null;
+      if (!payload?.found) { setMatchNotFound(true); setPageLoading(false); return; }
+      if (payload.private || !payload.match) {
+        setPrivateGate(true); setPageLoading(false); return;
+      }
+      setResolvedMatchId(payload.match.id);
+      if (payload.match.slug && matchParam !== payload.match.slug) {
+        navigate(`/registro?match=${payload.match.slug}`, { replace: true });
       }
     })().catch(() => {});
     return () => { cancelled = true; };
-  }, [matchParam, navigate]);
+  }, [matchParam, shareToken, navigate]);
 
   const [match, setMatch] = useState<MatchInfo | null>(null);
   const [regStatus, setRegStatus] = useState<RegStatus>(null);
@@ -92,17 +108,19 @@ export default function RegisterPage() {
 
         if (summary.isSanctioned) { setPageLoading(false); return; }
 
-        // Registro existente
-        const { data: reg } = await publicDb.from('match_registrations')
-          .select('status')
-          .eq('match_id', matchId)
-          .eq('player_id', playerId)
-          .maybeSingle();
-        const st = (reg as { status: RegStatus } | null)?.status ?? null;
+        // Ficha + mi inscripción por RPC (privada exige token).
+        const { data: got } = await publicDb.rpc('public_match_get', {
+          p_ref: matchId, p_share_token: shareToken,
+          p_player_token: getSessionToken(),
+        });
+        const payload = got as {
+          found: boolean; private?: boolean;
+          my_reg_status?: RegStatus; match?: MatchInfo;
+        } | null;
+        if (payload?.private) { setPrivateGate(true); return; }
+        const st = payload?.my_reg_status ?? null;
         setRegStatus(st);
-
-        // Datos de la partida
-        const { data: m } = await publicDb.from('matches').select('id, slug, name, status, match_type, requires_approval, alliance_id, use_global_rules, rules_alliance_id, custom_rules_text').eq('id', matchId).maybeSingle();
+        const m = payload?.match ?? null;
         if (m) {
           const mi = m as MatchInfo;
           if (mi.alliance_id) {
@@ -126,7 +144,7 @@ export default function RegisterPage() {
               if (hasRuleConsent(playerId, matchId, fp)) {
                 setShowCredentials(true);
                 const { data: credData } = await publicDb.rpc('match_credentials', {
-                  p_match_id: matchId, p_token: getSessionToken(), p_share_token: null,
+                  p_match_id: matchId, p_token: getSessionToken(), p_share_token: shareToken,
                 });
                 setCreds((credData as typeof creds) ?? null);
               }
@@ -141,7 +159,7 @@ export default function RegisterPage() {
         setPageLoading(false);
       }
     })();
-  }, [loading, playerId, matchId]);
+  }, [loading, playerId, matchId, shareToken]);
 
   if (!matchParam) return <Navigate to="/" replace />;
   if (!loading && !session) return <Navigate to={`/login?redirect=${encodeURIComponent(`/registro?match=${matchParam}`)}`} replace />;
@@ -156,6 +174,7 @@ export default function RegisterPage() {
         p_player_id: playerId,
         p_token: getSessionToken() || '',
         p_rules_fingerprint: consentHash(playerId, matchId, rulesFingerprint),
+        p_share_token: shareToken,
       });
       if (rpcErr) throw rpcErr;
       setRuleConsent(playerId, matchId, rulesFingerprint);
@@ -189,6 +208,13 @@ export default function RegisterPage() {
     else { setConsentChecked(false); setConsentScrolled(false); setConsentOpen(true); }
   }
 
+  if (privateGate) return (
+    <div style={{ textAlign: 'center', padding: 48 }}>
+      <div style={{ fontSize: 32, marginBottom: 12 }}>🔒</div>
+      <p style={{ color: colors.danger, fontWeight: 700 }}>Partida privada</p>
+      <p style={{ color: colors.muted }}>Necesitas el enlace de invitación completo para inscribirte.</p>
+    </div>
+  );
   if (matchNotFound) return <div style={{ textAlign: 'center', padding: 48 }}><p style={{ color: colors.danger }}>Partida no encontrada</p></div>;
   if (loading || pageLoading) return <Loader />;
 
@@ -218,11 +244,20 @@ export default function RegisterPage() {
         {/* Info de la partida */}
         {!banned && match && (regStatus === null || regStatus === 'rejected') && (
           <div style={{ background: colors.cardAlt, borderRadius: 10, padding: '12px 16px', marginBottom: 20, fontSize: 14 }}>
+            {match.image_url && (
+              <img src={match.image_url} alt="" style={{ width: '100%', borderRadius: 8, marginBottom: 8, display: 'block' }} />
+            )}
             <strong>{match.name}</strong>
             {match.alliance_name ? ` (${match.alliance_name})` : ''}
             <span style={{ color: colors.muted, marginLeft: 8, fontSize: 12 }}>
-              {match.match_type} · {match.status}
+              {match.match_type} · {STATUS_LABELS[match.status] ?? match.status}
+              {match.is_private ? ' · 🔒 Privada' : ''}
             </span>
+            <div style={{ color: colors.muted, fontSize: 13, marginTop: 4 }}>
+              📅 {matchDateLabel(match)}
+              {match.map_name ? ` · 🗺️ ${match.map_name}` : ''}
+              {match.game_speed ? ` · ⏩ ${match.game_speed}` : ''}
+            </div>
           </div>
         )}
 
@@ -308,7 +343,7 @@ export default function RegisterPage() {
                   if (regStatus === 'confirmed' || regStatus === 'approved') {
                     setShowCredentials(true);
                     publicDb.rpc('match_credentials', {
-                      p_match_id: matchId, p_token: getSessionToken(), p_share_token: null,
+                      p_match_id: matchId, p_token: getSessionToken(), p_share_token: shareToken,
                     }).then(({ data: credData }) => setCreds((credData as typeof creds) ?? null));
                   }
                   else doRegister();

@@ -66,6 +66,8 @@ export function statusBadgeStyle(status: string | null | undefined): { label: st
     draft: { label: 'BORRADOR', color: colors.muted },
     open: { label: 'ABIERTA', color: colors.success },
     in_progress: { label: 'EN CURSO', color: colors.info },
+    closed: { label: 'CERRADA', color: colors.muted },
+    cancelled: { label: 'CANCELADA', color: colors.danger },
     finished: { label: 'FINALIZADA', color: colors.purple },
     archived: { label: 'ARCHIVADA', color: colors.muted },
     pending: { label: 'PENDIENTE', color: colors.warning },

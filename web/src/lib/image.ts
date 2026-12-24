@@ -86,16 +86,38 @@ export async function signedEvidenceUrl(path: string): Promise<string | null> {
   return error ? null : data.signedUrl;
 }
 
-/** Portada de partida: comprime a WebP (máx. 1600px) y sube a
- *  public-assets/match-images/. Devuelve la URL pública para image_url. */
+/** Portada de partida: comprime iterativamente a WebP (máx. 1600px,
+ *  ≤600 KB) y sube a public-assets/match-images/<uid>/. Solo líderes/
+ *  staff pueden subir (política en servidor). Devuelve URL pública. */
 export async function uploadMatchCover(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('Elige una imagen (JPG, PNG o WebP).');
   if (file.size > 15 * 1024 * 1024) throw new Error('Imagen demasiado grande (máx. 15 MB antes de comprimir).');
-  const payload = b64ToBlob(await compressImage(file, 1600, 0.78), 'image/webp');
-  if (payload.size > 2 * 1024 * 1024) throw new Error('La portada comprimida supera 2 MB; usa una imagen más ligera.');
-  const path = `match-images/${crypto.randomUUID()}.webp`;
+  const { data: sess } = await publicDb.auth.getSession();
+  const uid = sess.session?.user.id;
+  if (!uid) throw new Error('Inicia sesión para subir la portada.');
+  let payload: Blob | null = null;
+  for (const [width, quality] of [[1600, 0.78], [1400, 0.7], [1200, 0.62], [1000, 0.55], [800, 0.5]] as const) {
+    payload = b64ToBlob(await compressImage(file, width, quality), 'image/webp');
+    if (payload.size <= 600 * 1024) break;
+  }
+  if (!payload || payload.size > 600 * 1024) {
+    throw new Error('La portada no baja de 600 KB; usa una imagen más ligera.');
+  }
+  const path = `match-images/${uid}/${crypto.randomUUID()}.webp`;
   const { error } = await publicDb.storage.from('public-assets')
     .upload(path, payload, { contentType: 'image/webp', upsert: false });
   if (error) throw new Error('Error subiendo la portada: ' + error.message);
   return publicDb.storage.from('public-assets').getPublicUrl(path).data.publicUrl;
+}
+
+/** Limpia el objeto de portada anterior (match-images) tras cambiar/
+ *  quitar/borrar. Silencioso si no es nuestro o ya no existe. */
+export async function deleteMatchCover(imageUrl: string | null | undefined): Promise<void> {
+  if (!imageUrl) return;
+  const marker = '/public-assets/';
+  const i = imageUrl.indexOf(marker);
+  if (i < 0) return;
+  const path = decodeURIComponent(imageUrl.slice(i + marker.length).split('?')[0]);
+  if (!path.startsWith('match-images/')) return;
+  await publicDb.storage.from('public-assets').remove([path]);
 }

@@ -65,54 +65,22 @@ export async function getOrCreateNamedShortLink(
 ): Promise<string> {
   const uid = await currentUserId();
   if (!uid) throw new Error('Inicia sesión para crear el enlace con nombre.');
-
-  const base = slugify(desiredName, 'enlace').slice(0, 70).replace(/-+$/g, '') || 'enlace';
-
-  // ¿Ya existe un enlace con nombre para este destino creado por mí?
-  const { data: mine } = await publicDb
-    .from('short_links')
-    .select('code')
-    .eq('target_url', targetUrl)
-    .eq('created_by', uid)
-    .eq('revoked', false)
-    .order('created_at', { ascending: false })
-    .limit(10);
-  const existing = ((mine as { code: string }[] | null) ?? []).map((r) => r.code);
-  const named = existing.find((c) => c === base || c.startsWith(`${base}-`));
-  if (named) return named;
-
-  const parsedMatchId = matchId ?? targetUrl.match(/\/partidas\/([0-9a-f-]{36})/i)?.[1] ?? null;
-  const parsedAllianceId = allianceId ?? targetUrl.match(/\/alianzas\/([0-9a-f-]{36})/i)?.[1] ?? null;
-
-  const candidates: string[] = [];
-  if (opts?.secretSuffix) {
-    for (let i = 0; i < 5; i++) candidates.push(`${base}-${generateShortCode().toLowerCase()}`);
-  } else {
-    candidates.push(base);
-    for (let n = 2; n <= 20; n++) candidates.push(`${base}-${n}`);
-  }
-
-  for (const code of candidates) {
-    const { error } = await publicDb.from('short_links').insert({
-      code,
-      target_url: targetUrl,
-      match_id: parsedMatchId,
-      alliance_id: parsedAllianceId,
-      created_by: uid,
-    });
-    if (!error) return code;
-    // 23505 = ese nombre ya existe (otro destino o choque): probar el siguiente.
-    if ((error as { code?: string }).code !== '23505') throw error;
-    // Si el que existe es para ESTE destino (lo creó otra persona del
-    // staff), reutilizarlo en vez de crear un -2 innecesario. No se
-    // puede leer la tabla ajena por RLS; la RPC de resolución sí dice
-    // el destino, sin exponer la lista.
-    if (!opts?.secretSuffix) {
-      const target = await resolveShortLink(code).catch(() => null);
-      if (target === targetUrl) return code;
-    }
-  }
-  throw new Error('No se pudo crear el enlace con nombre, inténtalo de nuevo.');
+  // El servidor solo acepta destinos internos de alliancehub.app y
+  // comprueba propiedad de la partida/alianza (anti-squatting y
+  // anti-open-redirect). Reutiliza el existente correcto entre líderes.
+  const target = targetUrl.replace(
+    /^https?:\/\/[^/]+/, 'https://alliancehub.app');
+  const parsedMatchId = matchId ?? target.match(/\/partidas\/([0-9a-f-]{36})/i)?.[1] ?? null;
+  const parsedAllianceId = allianceId ?? target.match(/\/alianzas\/([0-9a-f-]{36})/i)?.[1] ?? null;
+  const { data, error } = await publicDb.rpc('short_link_create', {
+    p_target_url: target,
+    p_desired_name: desiredName,
+    p_match_id: parsedMatchId,
+    p_alliance_id: parsedAllianceId,
+    p_secret_suffix: Boolean(opts?.secretSuffix),
+  });
+  if (error) throw error;
+  return data as string;
 }
 
 /**
@@ -142,14 +110,10 @@ export async function resolveShortLink(code: string): Promise<string | null> {
   return row?.target_url ?? null;
 }
 
-/** Revoca un enlace propio. El enlace largo sigue funcionando. */
+/** Revoca un enlace (creador, gestor de la partida o staff, en servidor). */
 export async function revokeShortLink(code: string): Promise<void> {
   const uid = await currentUserId();
   if (!uid) throw new Error('Inicia sesión para revocar el enlace.');
-  const { error } = await publicDb
-    .from('short_links')
-    .update({ revoked: true })
-    .eq('code', code)
-    .eq('created_by', uid);
+  const { error } = await publicDb.rpc('short_link_revoke', { p_code: code });
   if (error) throw error;
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { publicDb, getSessionToken } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession, useAnyPlayerId } from '../../lib/playerSession';
 import { colors, styles } from '../../theme';
@@ -93,27 +93,27 @@ export default function DashboardPage() {
     if (e6) throw new Error(e6.message);
     const matches = [...((pub as Match[] | null) ?? [])];
 
-    // Partidas de la alianza del jugador (append, sin duplicar)
-    const pid = session?.playerId ?? Number(localStorage.getItem('ah2_player_id'));
-    if (pid) {
+    // Partidas de tu alianza: token de jugador verificado en servidor
+    // (sin privadas/borrador/cancelada; la interna no privada sí sale).
+    if (getSessionToken()) {
       try {
-        const { data: player } = await publicDb.from('players').select('id, current_alliance_id').eq('id', pid).maybeSingle();
-        if (player?.current_alliance_id) {
-          const { data: am } = await publicDb.from('matches')
-            .select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id, starts_at, starts_mode, starts_label, map_name, game_speed, image_url')
-            .eq('alliance_id', player.current_alliance_id)
-            .order('created_at', { ascending: false }).limit(50);
-          const seen = new Set(matches.map((m) => m.id));
-          ((am as Match[] | null) ?? []).forEach((m) => {
-            if (!seen.has(m.id)) matches.push({ ...m, _fromAlliance: true });
-          });
-        }
+        const { data: am } = await publicDb.rpc('player_alliance_matches', {
+          p_token: getSessionToken(),
+        });
+        const seen = new Set(matches.map((m) => m.id));
+        ((am as Match[] | null) ?? []).forEach((m) => {
+          if (!seen.has(m.id)) matches.push({ ...m, _fromAlliance: true });
+        });
       } catch { /* fallo silencioso: solo publicas, como el v1 */ }
     }
     // Inscritos confirmados por sala (para filas de eventos nativos).
     let confirmedByMatch = new Map<string, number>();
     try {
-      const { data: regs } = await publicDb.from('match_registrations').select('match_id').eq('status', 'confirmed').limit(1000);
+      const publicIds = matches.map((m) => m.id);
+      const { data: regs } = publicIds.length
+        ? await publicDb.from('match_registrations').select('match_id')
+            .eq('status', 'confirmed').in('match_id', publicIds).limit(1000)
+        : { data: [] };
       for (const r of (regs as { match_id: string }[] | null) ?? []) {
         confirmedByMatch.set(r.match_id, (confirmedByMatch.get(r.match_id) ?? 0) + 1);
       }

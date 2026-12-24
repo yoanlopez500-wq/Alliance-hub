@@ -26,18 +26,19 @@ export default function ShortLinkPage() {
           setState('invalid');
           return;
         }
-        // El destino es un enlace de AllianceHub: navegar dentro de la app
-        // para no perder la sesión. Si apuntara fuera, salir por URL completa.
+        // Solo destinos internos: un /j/ nunca redirige fuera de
+        // AllianceHub (anti-open-redirect), aunque la fila esté mal.
         try {
           const url = new URL(target, window.location.origin);
-          if (url.origin === window.location.origin) {
+          if (url.hostname === 'alliancehub.app'
+              || url.origin === window.location.origin) {
             navigate(`${url.pathname}${url.search}`, { replace: true });
             return;
           }
         } catch {
           // URL no válida: tratar como enlace inválido.
         }
-        window.location.replace(target);
+        setState('invalid');
       } catch {
         if (!cancelled) setState('error');
       }

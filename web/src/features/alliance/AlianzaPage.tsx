@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { matchDateLabel, STATUS_LABELS } from '../../lib/format';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { publicDb, edgeCallAuthed, fetchMe, type Me } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
@@ -117,7 +118,7 @@ export default function AlianzaPage() {
       publicDb.from('alliance_memberships')
         .select('player_id, players:player_id(current_username)')
         .eq('alliance_id', id).eq('status', 'approved'),
-      publicDb.from('public_matches_view').select('id, slug, name, match_type, status').eq('alliance_id', id).limit(12),
+      publicDb.from('public_matches_view').select('id, slug, name, match_type, status, starts_at, starts_mode, starts_label, map_name, game_speed, image_url').eq('alliance_id', id).limit(12),
       // Parecidos pendientes con esta alianza (en ambos sentidos).
       publicDb.from('alliance_similarity_flags')
         .select('id, alliance_id, similar_to_alliance_id, level, reason')
@@ -415,9 +416,18 @@ export default function AlianzaPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
         <Section title={`Partidas (${matches.length})`}>
           {matches.map((m: any) => (
-            <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${colors.border}`, fontSize: 14 }}>
-              <Link to={matchPath(m)} style={{ color: colors.text, textDecoration: 'none', fontWeight: 600 }}>{m.name}</Link>
-              <MatchTypeBadge typeId={m.match_type} />
+            <div key={m.id} style={{ padding: '8px 0', borderBottom: `1px solid ${colors.border}`, fontSize: 14 }}>
+              {m.image_url && <img src={m.image_url} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 8, display: 'block' }} />}
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <Link to={matchPath(m)} style={{ color: colors.text, textDecoration: 'none', fontWeight: 600 }}>{m.name}</Link>
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: colors.muted }}>{STATUS_LABELS[m.status] ?? m.status}</span>
+                  <MatchTypeBadge typeId={m.match_type} />
+                </span>
+              </div>
+              <p style={{ margin: '4px 0 0', fontSize: 12, color: colors.muted }}>
+                📅 {matchDateLabel(m)}{m.map_name ? ` · 🗺️ ${m.map_name}` : ''}{m.game_speed ? ` · ⏩ ${m.game_speed}` : ''}
+              </p>
             </div>
           ))}
         </Section>

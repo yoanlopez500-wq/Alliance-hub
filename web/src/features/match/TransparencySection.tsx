@@ -86,8 +86,9 @@ function Timeline({ status }: { status: string }) {
  * AllianceHub no expulsa de la partida del juego: las consecuencias son
  * sobre resultados, ranking y participación futura por ID.
  */
-export default function TransparencySection({ matchId, myPlayerId, registered }: {
+export default function TransparencySection({ matchId, myPlayerId, registered, roster: rosterProp }: {
   matchId: string; myPlayerId: number | null; registered: boolean;
+  roster?: { player_id: number; username: string | null }[];
 }) {
   const [data, setData] = useState<AnyObj | null>(null);
   const [error, setError] = useState('');
@@ -129,16 +130,10 @@ export default function TransparencySection({ matchId, myPlayerId, registered }:
 
   useEffect(() => {
     if (!registered) return;
-    (async () => {
-      const { data: regs } = await publicDb.from('match_registrations')
-        .select('player_id').eq('match_id', matchId).in('status', ['confirmed', 'approved']);
-      const ids = ((regs as any[]) || []).map((r) => r.player_id).filter((id) => id !== myPlayerId);
-      if (!ids.length) return;
-      const { data: players } = await publicDb.from('players')
-        .select('id, current_username').in('id', ids);
-      setRoster(((players as any[]) || []).map((p) => ({ id: p.id, name: p.current_username || `#${p.id}` })));
-    })();
-  }, [matchId, registered, myPlayerId]);
+    setRoster((rosterProp ?? [])
+      .filter((r) => r.player_id !== myPlayerId)
+      .map((r) => ({ id: r.player_id, name: r.username || `#${r.player_id}` })));
+  }, [registered, myPlayerId, rosterProp]);
 
   async function run(fn: () => Promise<void>, ok: string) {
     setBusy(true); setError(''); setMsg('');

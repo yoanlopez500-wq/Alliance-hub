@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { publicDb } from '../../lib/api';
 import AdminGate from '../../components/AdminGate';
 import { useAdmin, loadAlliances, allianceById, badge, type Alliance } from '../../lib/admin';
-import { formatDate } from '../../lib/format';
+import { formatDate, matchDateLabel, STATUS_LABELS } from '../../lib/format';
 import { colors, styles } from '../../theme';
 import { MatchTypeBadge } from '../../lib/matchTypes';
 import Loader from '../../components/Loader';
@@ -27,7 +27,7 @@ function Matches() {
     setMatches(null);
     const als = await loadAlliances();
     setAlliances(als);
-    let q = publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').order('created_at', { ascending: false }).limit(50);
+    let q = publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').order('created_at', { ascending: false }).limit(50);
     if (isLeader && admin?.alliance_id) q = q.eq('alliance_id', admin.alliance_id);
     if (statusFilter) q = q.eq('status', statusFilter);
     const { data, error } = await q;
@@ -81,7 +81,10 @@ function Matches() {
           <option value="draft">Borrador</option>
           <option value="open">Abierta</option>
           <option value="in_progress">En curso</option>
+          <option value="closed">Cerrada</option>
           <option value="finished">Finalizada</option>
+          <option value="cancelled">Cancelada</option>
+          <option value="archived">Archivada</option>
         </select>
         {!isLeader && <Link to="/admin/partida?action=new" style={{ ...styles.btnPrimary, padding: '8px 14px', textDecoration: 'none', fontSize: 13 }}>+ Nueva partida</Link>}
       </div>
@@ -125,10 +128,14 @@ function Matches() {
         return (
           <Link key={m.id} to={`/admin/partida?id=${m.id}`} style={{ textDecoration: 'none' }}>
             <div style={{ ...styles.card, marginBottom: 10 }} className="ah-glow-hover">
+              {m.image_url && <img src={m.image_url} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 10, display: 'block' }} />}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <div>
                   <h3 style={{ margin: '0 0 4px', color: colors.text }}>{m.name || 'Partida'}{alli ? ` [${alli.tag}]` : ''}</h3>
-                  <p style={{ margin: 0, fontSize: 12, color: colors.muted }}>{formatDate(m.created_at)} | Max: {m.max_players || '-'} jugadores</p>
+                  <p style={{ margin: 0, fontSize: 12, color: colors.muted }}>
+                    📅 {matchDateLabel(m)}{m.map_name ? ` · 🗺️ ${m.map_name}` : ''}{m.game_speed ? ` · ⏩ ${m.game_speed}` : ''}
+                    {m.is_private ? ' · 🔒 Privada' : ''} | Max: {m.max_players || '-'} jugadores
+                  </p>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {badge(m.status)}
