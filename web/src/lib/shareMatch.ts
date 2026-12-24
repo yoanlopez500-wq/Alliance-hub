@@ -4,9 +4,7 @@
 // ni descripción, y la ficha /partidas/<slug> vive en una SPA en GitHub
 // Pages: WhatsApp/Discord no ejecutan JavaScript y solo veían el Open
 // Graph genérico del 404.html. El enlace para compartir apunta a la ruta
-// share de Supabase (Edge Function partida-share), que sirve HTML con
-// og:title/description/image de ESA partida y redirige a la persona a la
-// ficha. La URL canónica sigue siendo alliancehub.app/partidas/<slug>.
+// enlace alliancehub.app/partidas/<slug> (decisión Yoan: nada de dominio supabase.co visible).
 //
 // Privacidad: nombre/descripción/portada de una partida privada SÍ van
 // en la copia y en la preview cuando el enlace lleva la invitación
@@ -54,23 +52,15 @@ export function shareDateLabel(m: ShareMatchInfo): string | null {
   return null;
 }
 
-/**
- * Enlace para compartir con preview (ruta share en Supabase).
- * Privada: lleva el token de invitación, igual que el enlace largo;
- * sin token la preview sale genérica y la ficha pide invitación.
- * Sin slug o sin URL de Supabase cae al enlace canónico.
- */
+/** Enlace para compartir: siempre alliancehub.app/partidas/<slug>. */
 export function matchShareUrl(
-  supabaseUrl: string | null | undefined,
+  _supabaseUrl: string | null | undefined,
   slug: string | null | undefined,
   token?: string | null,
 ): string {
-  const seg = (slug ?? '').trim();
-  const canonical = `https://alliancehub.app/partidas/${seg}`;
-  const base = (supabaseUrl ?? '').replace(/\/+$/, '');
-  if (!base || !seg) return token ? `${canonical}?token=${encodeURIComponent(token)}` : canonical;
-  const url = `${base}/functions/v1/partida-share/${encodeURIComponent(seg)}`;
-  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+  const seg=(slug??'').trim();
+  const canonical=`https://alliancehub.app/partidas/${encodeURIComponent(seg)}`;
+  return token ? `${canonical}?token=${encodeURIComponent(token)}` : canonical;
 }
 
 /** Texto listo para pegar en WhatsApp/Discord: nombre, descripción

@@ -4,13 +4,13 @@ import { briefShareDescription, buildMatchShareText, matchShareUrl } from './sha
 const SUPA = 'https://ejemplo.supabase.co';
 
 describe('matchShareUrl', () => {
-  it('pública: ruta share con slug, sin token', () => {
+  it('pública: alliancehub.app con slug, sin token', () => {
     expect(matchShareUrl(SUPA, 'los-21-imperios'))
-      .toBe(`${SUPA}/functions/v1/partida-share/los-21-imperios`);
+      .toBe('https://alliancehub.app/partidas/los-21-imperios');
   });
   it('privada: lleva el token de invitación', () => {
     expect(matchShareUrl(SUPA, 'vs-privado', 'tok123'))
-      .toBe(`${SUPA}/functions/v1/partida-share/vs-privado?token=tok123`);
+      .toBe('https://alliancehub.app/partidas/vs-privado?token=tok123');
   });
   it('sin Supabase cae al canónico', () => {
     expect(matchShareUrl('', 'los-21-imperios'))
@@ -31,7 +31,7 @@ describe('buildMatchShareText', () => {
     expect(text).toContain('🗺️ Europa 1914');
     expect(text).toContain('⏩ x2');
     expect(text).toContain('21 dúos');
-    expect(text).toContain('/functions/v1/partida-share/los-21-imperios');
+    expect(text).toContain('https://alliancehub.app/partidas/los-21-imperios');
   });
 
   it('privada con invitación: nombre y descripción sí, ID/contraseña nunca', () => {
