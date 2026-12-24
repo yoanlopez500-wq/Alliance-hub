@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { publicDb } from '../../lib/api';
 import { colors, styles } from '../../theme';
-import { STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
+import { matchDateLabel, STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
 import Reveal from '../../components/Reveal';
 import { VerificationBadge } from '../../components/Badge';
 import { matchPath } from '../../lib/slugs';
@@ -27,6 +27,9 @@ interface Match {
   max_players: number | null;
   created_at: string;
   event_id?: string | null;
+  starts_at?: string | null; starts_mode?: string | null;
+  starts_label?: string | null; map_name?: string | null;
+  game_speed?: string | null; image_url?: string | null;
 }
 
 interface Alliance { id: string; name: string; tag: string; verification_status: string | null }
@@ -84,7 +87,7 @@ export default function PartidasSection() {
       try {
         const [{ data: pub }, { data: als }, { data: ext }, { data: xrooms }, { data: evs }] = await Promise.all([
           publicDb.from('public_matches_view')
-            .select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id')
+            .select('id, slug, name, status, match_type, category, alliance_id, max_players, created_at, event_id, starts_at, starts_mode, starts_label, map_name, game_speed, image_url')
             .order('created_at', { ascending: false })
             .limit(50),
           publicDb.from('alliances').select('id, name, tag, verification_status'),
@@ -150,7 +153,10 @@ export default function PartidasSection() {
             const al = m.alliance_id ? alliances[m.alliance_id] : null;
             return (
               <Reveal key={m.id} delay={i * 60}>
-                <div style={{ ...styles.card, background: colors.bg, height: '100%', display: 'flex', flexDirection: 'column' }} className="ah-glow-hover">
+                <div style={{ ...styles.card, background: colors.bg, height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} className="ah-glow-hover">
+                  {m.image_url ? (
+                    <div style={{ margin: '-16px -16px 14px', height: 140, backgroundImage: `url(${m.image_url})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
+                  ) : null}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                     <span style={badgeStyle(st.bg, st.color)}>{STATUS_LABELS[m.status] ?? m.status}</span>
                     {m.match_type ? <span style={badgeStyle('rgba(255,143,0,0.15)', colors.accent)}>{TYPE_LABELS[m.match_type] ?? m.match_type}</span> : null}
@@ -158,6 +164,11 @@ export default function PartidasSection() {
                   <h3 style={{ fontSize: 18, fontWeight: 800, color: colors.text, margin: '0 0 8px' }}>{m.name}</h3>
                   {al ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>🏴 {al.tag} · {al.name} <VerificationBadge status={al.verification_status} /></div> : null}
                   <div style={{ flex: 1 }} />
+                  <div style={{ fontSize: 12, color: colors.muted, marginBottom: 8 }}>
+                    📅 {matchDateLabel(m)}
+                    {m.map_name ? ` · 🗺️ ${m.map_name}` : ''}
+                    {m.game_speed ? ` · ⏩ ${m.game_speed}` : ''}
+                  </div>
                   {m.max_players ? <div style={{ fontSize: 12, color: colors.muted, marginBottom: 12 }}>👥 Hasta {m.max_players} jugadores</div> : null}
                   <Link to={matchPath(m)} style={{ alignSelf: 'flex-start', padding: '10px 18px', borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none', background: colors.accentGradient, color: '#fff' }}>
                     Ver partida →

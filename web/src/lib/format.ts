@@ -18,13 +18,38 @@ export type MatchStatus = 'open' | 'in_progress' | 'finished' | string;
 
 export const STATUS_LABELS: Record<string, string> = {
   open: 'ABIERTA',
+  closed: 'CERRADA',
   in_progress: 'EN CURSO',
   finished: 'FINALIZADA',
+  cancelled: 'CANCELADA',
   draft: 'BORRADOR',
 };
 
+/** Etiqueta pública de fecha: la etiqueta editable manda; si no,
+ *  próximamente / por anunciar según el modo; si no, la fecha real. */
+export function matchDateLabel(m: {
+  starts_at?: string | null; starts_mode?: string | null;
+  starts_label?: string | null;
+}): string {
+  if (m.starts_label?.trim()) return m.starts_label.trim();
+  if (m.starts_mode === 'soon') return 'Próximamente';
+  if (m.starts_mode === 'tba') return 'Fecha por anunciar';
+  if (m.starts_at) {
+    const d = new Date(m.starts_at);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleString('es-ES', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York',
+      });
+    }
+  }
+  return 'Fecha por anunciar';
+}
+
 export const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
   open: { bg: 'rgba(76,175,80,0.15)', color: '#81c784' },
+  closed: { bg: 'rgba(158,158,158,0.18)', color: '#bdbdbd' },
+  cancelled: { bg: 'rgba(244,67,54,0.15)', color: '#ef9a9a' },
   in_progress: { bg: 'rgba(33,150,243,0.15)', color: '#4fc3f7' },
   finished: { bg: 'rgba(156,39,176,0.15)', color: '#ce93d8' },
 };

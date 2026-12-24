@@ -85,3 +85,17 @@ export async function signedEvidenceUrl(path: string): Promise<string | null> {
     .createSignedUrl(path, 3600);
   return error ? null : data.signedUrl;
 }
+
+/** Portada de partida: comprime a WebP (máx. 1600px) y sube a
+ *  public-assets/match-images/. Devuelve la URL pública para image_url. */
+export async function uploadMatchCover(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Elige una imagen (JPG, PNG o WebP).');
+  if (file.size > 15 * 1024 * 1024) throw new Error('Imagen demasiado grande (máx. 15 MB antes de comprimir).');
+  const payload = b64ToBlob(await compressImage(file, 1600, 0.78), 'image/webp');
+  if (payload.size > 2 * 1024 * 1024) throw new Error('La portada comprimida supera 2 MB; usa una imagen más ligera.');
+  const path = `match-images/${crypto.randomUUID()}.webp`;
+  const { error } = await publicDb.storage.from('public-assets')
+    .upload(path, payload, { contentType: 'image/webp', upsert: false });
+  if (error) throw new Error('Error subiendo la portada: ' + error.message);
+  return publicDb.storage.from('public-assets').getPublicUrl(path).data.publicUrl;
+}

@@ -6,7 +6,8 @@ import AdminGate from '../../components/AdminGate';
 import { useAdmin, loadAlliances, allianceById, badge, isSuperadminRole, isStaffRole, type Alliance } from '../../lib/admin';
 import { getSanctionSummary, isPlayerSanctioned, type PlayerSanctionState } from '../../lib/sanctions';
 import { compareMatchResults } from '../../lib/ranking';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, matchDateLabel } from '../../lib/format';
+import { uploadMatchCover } from '../../lib/image';
 import { colors, styles } from '../../theme';
 import { useMatchTypes, MatchTypeBadge } from '../../lib/matchTypes';
 import Button from '../../components/Button';
@@ -24,7 +25,7 @@ import { absoluteUrl, matchPath, matchShortLinkName } from '../../lib/slugs';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
-type Match = { id: string; slug: string | null; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; duo_mode: boolean; duo_closed: boolean; event_id: string | null; identification_form_enabled: boolean };
+type Match = { id: string; slug: string | null; name: string; description: string | null; status: string; match_type: string | null; alliance_id: string | null; game_id: string | null; password: string | null; max_players: number | null; created_at: string; csv_imported: boolean; winners_declared: boolean; is_private: boolean; share_token: string | null; requires_approval: boolean; is_official: boolean; use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null; use_teams: boolean; duo_mode: boolean; duo_closed: boolean; event_id: string | null; identification_form_enabled: boolean; starts_at: string | null; starts_mode: string | null; starts_label: string | null; map_name: string | null; game_speed: string | null; image_url: string | null };
 type Reg = { id: string; player_id: number; nation: string | null; status: string; notes: string | null; registered_at: string; username?: string; player?: PlayerSanctionState & { current_username?: string } };
 type Result = { id: string; player_id: number; nation: string | null; kills: number; deaths: number; kd_ratio: number; username?: string };
 
@@ -165,6 +166,8 @@ function MatchDetail() {
   const [ruleCatalog, setRuleCatalog] = useState<{ id: string; title: string; content: string; origin: string }[]>([]);
   const [pickedRule, setPickedRule] = useState('');
   const [customNew, setCustomNew] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [imgBusy, setImgBusy] = useState(false);
   // Aviso temporal al añadir una seccion del reglamento al texto (evita
   // dobles clics que duplican la seccion).
   const [addedMsg, setAddedMsg] = useState<string | null>(null);
@@ -241,7 +244,7 @@ function MatchDetail() {
 
   const loadMatch = useCallback(async () => {
     if (!matchId) return;
-    const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').eq('id', matchId).single();
+    const { data, error } = await publicDb.from('matches').select('id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url, event_id, identification_form_enabled, winner_alliance_id, league_id, round, rules_url, show_game_id, whatsapp_url').eq('id', matchId).single();
     if (error || !data) { setNotFound(true); return; }
     // game_id/password/share_token solo por RPC con permiso en servidor.
     const { data: creds } = await publicDb.rpc('match_admin_credentials', { p_match_id: matchId });
@@ -372,6 +375,13 @@ function MatchDetail() {
     const fd = new FormData(e.currentTarget);
     const name = String(fd.get('name') || '').trim();
     if (!name) { say('Nombre obligatorio'); return; }
+    if (String(fd.get('starts_mode') || 'tba') === 'exact' && !String(fd.get('starts_at') || '')) {
+      say('Fecha exacta: elige fecha y hora o cambia el modo.'); return;
+    }
+    const maxP = parseInt(String(fd.get('max_players') || ''));
+    if (String(fd.get('max_players') || '') && (!maxP || maxP <= 0)) {
+      say('El cupo debe ser positivo.'); return;
+    }
     const { data, error } = await publicDb.from('matches').insert({
       name,
       game_id: String(fd.get('game_id') || '').trim() || null,
@@ -381,6 +391,12 @@ function MatchDetail() {
       max_players: parseInt(String(fd.get('max_players') || '')) || null,
       event_id: String(fd.get('event_id') || '') || null,
       description: String(fd.get('description') || '').trim() || null,
+      starts_mode: String(fd.get('starts_mode') || 'tba'),
+      starts_at: String(fd.get('starts_at') || '') ? new Date(String(fd.get('starts_at'))).toISOString() : null,
+      starts_label: String(fd.get('starts_label') || '').trim() || null,
+      map_name: String(fd.get('map_name') || '').trim() || null,
+      game_speed: String(fd.get('game_speed') || '').trim() || null,
+      image_url: newImageUrl || null,
       use_global_rules: fd.get('use_global_rules') === 'on',
       use_teams: fd.get('use_teams') === 'on',
       identification_form_enabled: fd.get('identification_form_enabled') === 'on',
@@ -412,6 +428,15 @@ function MatchDetail() {
   }
   async function saveMatchEdit() {
     if (!editMatch) return;
+    if ((editMatch.starts_mode || 'tba') === 'exact' && !editMatch.starts_at) {
+      say('Fecha exacta: elige fecha y hora o cambia el modo.'); return;
+    }
+    if (editMatch.max_players !== null && editMatch.max_players <= 0) {
+      say('El cupo debe ser positivo.'); return;
+    }
+    if (editMatch.duo_mode && editMatch.max_players && editMatch.max_players % 2 !== 0) {
+      say('En modo dúos el cupo debe ser par.'); return;
+    }
     const { error } = await publicDb.from('matches').update({
       name: editMatch.name, game_id: editMatch.game_id, password: editMatch.password,
       match_type: editMatch.match_type, max_players: editMatch.max_players,
@@ -424,6 +449,12 @@ function MatchDetail() {
       use_teams: editMatch.use_teams || editMatch.duo_mode,
       duo_mode: editMatch.duo_mode, duo_closed: editMatch.duo_closed,
       identification_form_enabled: editMatch.identification_form_enabled,
+      starts_mode: editMatch.starts_mode || 'tba',
+      starts_at: editMatch.starts_at || null,
+      starts_label: editMatch.starts_label?.trim() || null,
+      map_name: editMatch.map_name?.trim() || null,
+      game_speed: editMatch.game_speed?.trim() || null,
+      image_url: editMatch.image_url || null,
     }).eq('id', matchId);
     if (error) say('Error: ' + error.message); else { say('Partida actualizada'); setEditMatch(null); loadMatch(); }
   }
@@ -679,6 +710,35 @@ function MatchDetail() {
           <Input name="max_players" type="number" style={styles.input} />
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
           <TextArea name="description" rows={2} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>📅 Fecha de inicio</label>
+          <Select name="starts_mode" defaultValue="tba" style={styles.input}>
+            <option value="exact">Fecha exacta</option>
+            <option value="soon">Próximamente</option>
+            <option value="tba">Por anunciar</option>
+          </Select>
+          <Input name="starts_at" type="datetime-local" style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>Etiqueta pública de fecha (opcional)</label>
+          <Input name="starts_label" maxLength={80} placeholder="Ej.: Viernes por la noche" style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>🗺️ Mapa</label>
+          <Input name="map_name" maxLength={80} placeholder="Ej.: Europa 500" style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>⏩ Velocidad</label>
+          <Input name="game_speed" maxLength={40} placeholder="Ej.: 1x · 2x · 4x" style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>🖼️ Portada</label>
+          {newImageUrl && <img src={newImageUrl} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 8 }} />}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+            <label style={{ ...styles.btnGhost, padding: '8px 14px', cursor: 'pointer', fontSize: 13 }}>
+              {imgBusy ? 'Subiendo…' : newImageUrl ? 'Cambiar portada' : 'Subir portada'}
+              <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0]; e.target.value = '';
+                  if (!f) return; setImgBusy(true);
+                  try { setNewImageUrl(await uploadMatchCover(f)); say('Portada subida'); }
+                  catch (err) { say(err instanceof Error ? err.message : 'Error subiendo portada'); }
+                  finally { setImgBusy(false); }
+                }} />
+            </label>
+            {newImageUrl && <Button type="button" variant="ghost" onClick={() => setNewImageUrl('')}>Quitar</Button>}
+          </div>
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Plantilla de reglamento de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>
@@ -893,8 +953,11 @@ function MatchDetail() {
             )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {match.status === 'draft' && <Button onClick={() => updateStatus('open')}>Abrir registro</Button>}
-              {match.status === 'open' && <Button onClick={() => updateStatus('in_progress')}>Iniciar partida</Button>}
+              {match.status === 'open' && <Button onClick={() => updateStatus('closed')}>Cerrar registro</Button>}
+              {match.status === 'closed' && <Button onClick={() => updateStatus('open')}>Reabrir registro</Button>}
+              {(match.status === 'open' || match.status === 'closed') && <Button onClick={() => updateStatus('in_progress')}>Iniciar partida</Button>}
               {match.status === 'in_progress' && <Button onClick={() => updateStatus('finished')}>Finalizar</Button>}
+              {match.status !== 'cancelled' && match.status !== 'finished' && <Button variant="ghost" onClick={() => updateStatus('cancelled')}>Cancelar partida</Button>}
               <Button variant="ghost" onClick={() => setEditMatch({ ...match })}>Editar</Button>
               {canTouchResults && (
                 <>
@@ -1070,6 +1133,56 @@ function MatchDetail() {
           </Select>
           <label style={{ fontSize: 12, color: colors.muted }}>Descripcion</label>
           <TextArea rows={2} value={editMatch.description || ''} onChange={(e) => setEditMatch({ ...editMatch, description: e.target.value })} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>📅 Fecha de inicio</label>
+          <Select value={editMatch.starts_mode || 'tba'} onChange={(e) => setEditMatch({ ...editMatch, starts_mode: e.target.value })} style={styles.input}>
+            <option value="exact">Fecha exacta</option>
+            <option value="soon">Próximamente</option>
+            <option value="tba">Por anunciar</option>
+          </Select>
+          <Input type="datetime-local"
+            value={editMatch.starts_at ? new Date(new Date(editMatch.starts_at).getTime() - new Date(editMatch.starts_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}
+            onChange={(e) => setEditMatch({ ...editMatch, starts_at: e.target.value ? new Date(e.target.value).toISOString() : null })}
+            style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>Etiqueta pública de fecha (opcional)</label>
+          <Input value={editMatch.starts_label || ''} maxLength={80} placeholder="Ej.: Viernes por la noche"
+            onChange={(e) => setEditMatch({ ...editMatch, starts_label: e.target.value })} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>🗺️ Mapa</label>
+          <Input value={editMatch.map_name || ''} maxLength={80} placeholder="Ej.: Europa 500"
+            onChange={(e) => setEditMatch({ ...editMatch, map_name: e.target.value })} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>⏩ Velocidad</label>
+          <Input value={editMatch.game_speed || ''} maxLength={40} placeholder="Ej.: 1x · 2x · 4x"
+            onChange={(e) => setEditMatch({ ...editMatch, game_speed: e.target.value })} style={styles.input} />
+          <label style={{ fontSize: 12, color: colors.muted }}>🖼️ Portada</label>
+          {editMatch.image_url && <img src={editMatch.image_url} alt="" style={{ width: '100%', borderRadius: 10, marginBottom: 8 }} />}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+            <label style={{ ...styles.btnGhost, padding: '8px 14px', cursor: 'pointer', fontSize: 13 }}>
+              {imgBusy ? 'Subiendo…' : editMatch.image_url ? 'Cambiar portada' : 'Subir portada'}
+              <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0]; e.target.value = '';
+                  if (!f) return; setImgBusy(true);
+                  try {
+                    const url = await uploadMatchCover(f);
+                    setEditMatch((m) => m ? { ...m, image_url: url } : m);
+                    say('Portada subida; guarda para aplicar');
+                  } catch (err) { say(err instanceof Error ? err.message : 'Error subiendo portada'); }
+                  finally { setImgBusy(false); }
+                }} />
+            </label>
+            {editMatch.image_url && (
+              <Button type="button" variant="ghost"
+                onClick={() => setEditMatch({ ...editMatch, image_url: null })}>Quitar</Button>
+            )}
+          </div>
+          <label style={{ fontSize: 12, color: colors.muted }}>Estado</label>
+          <Select value={editMatch.status} onChange={(e) => setEditMatch({ ...editMatch, status: e.target.value })} style={styles.input}>
+            <option value="draft">📝 Borrador</option>
+            <option value="open">🟢 Abierta</option>
+            <option value="closed">🔒 Cerrada</option>
+            <option value="in_progress">⚔️ En curso</option>
+            <option value="finished">🏁 Finalizada</option>
+            <option value="cancelled">🚫 Cancelada</option>
+          </Select>
           <div style={{ margin: '10px 0 4px', padding: 10, borderRadius: 8, background: colors.bg, border: `1px solid ${colors.border}` }}>
             <p style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: colors.text }}>📜 Plantilla de reglamento de la partida</p>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 8px', fontSize: 13, color: colors.text, cursor: 'pointer' }}>

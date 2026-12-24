@@ -9,7 +9,7 @@ import {
 } from '../../lib/sanctions';
 import { compareMatchResults } from '../../lib/ranking';
 import { colors, styles } from '../../theme';
-import { formatDate, STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
+import { formatDate, matchDateLabel, STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
 import { MatchTypeBadge, useMatchTypes } from '../../lib/matchTypes';
 import Loader from '../../components/Loader';
 import MatchQuestions from '../match/MatchQuestions';
@@ -35,7 +35,8 @@ type Match = {
   csv_imported: boolean; is_official: boolean;
   use_global_rules: boolean; rules_alliance_id: string | null; custom_rules_text: string | null;
   use_teams: boolean; duo_mode: boolean; duo_closed: boolean;
-  starts_at: string | null; image_url: string | null;
+  starts_at: string | null; starts_mode: string | null; starts_label: string | null;
+  map_name: string | null; game_speed: string | null; image_url: string | null;
 };
 type Team = { id: string; name: string; color: string | null; sort_order: number; max_members: number | null };
 type TeamMember = { team_id: string; player_id: number };
@@ -75,7 +76,7 @@ export default function GamePage() {
   } | { private: true } | { duel: PublicDuel }>(async () => {
     // Credenciales (game_id/password/share_token) NO se leen de la tabla:
     // salen solo por RPC match_credentials con control por ID en servidor.
-    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, image_url';
+    const cols = 'id, slug, name, description, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, is_private, winners_declared, requires_approval, max_players, created_at, csv_imported, is_official, use_global_rules, rules_alliance_id, custom_rules_text, use_teams, duo_mode, duo_closed, starts_at, starts_mode, starts_label, map_name, game_speed, image_url';
     const { data: match, error: matchError } = await publicDb.from('matches').select(cols)
       .eq(isUuid(param) ? 'id' : 'slug', isUuid(param) ? param : param.toLowerCase())
       .maybeSingle();
@@ -285,7 +286,7 @@ export default function GamePage() {
         <h1 style={{ color: colors.text, margin: '0 0 4px' }}>{m.name}</h1>
         {m.description && <p style={{ color: colors.muted, margin: '0 0 8px', whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>{m.description}</p>}
         <p style={{ color: colors.muted, fontSize: 13 }}>
-          📅 {m.starts_at ? new Date(m.starts_at).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/New_York' }) : formatDate(m.created_at)} | {allianceLabel} | 👥 Max {m.max_players}{m.duo_mode ? ' · 👥 Dúos' : ''}{m.duo_closed ? ' · 🔒 Dúos cerrados' : ''}
+          📅 {matchDateLabel(m)} | {allianceLabel} | 👥 Max {m.max_players}{m.map_name ? ` | 🗺️ ${m.map_name}` : ''}{m.game_speed ? ` | ⏩ ${m.game_speed}` : ''}{m.duo_mode ? ' · 👥 Dúos' : ''}{m.duo_closed ? ' · 🔒 Dúos cerrados' : ''}
         </p>
         <div style={{ marginTop: 12 }}>
           {m.status === 'open' && !isRegistered && !session && (

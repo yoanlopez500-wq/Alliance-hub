@@ -4,7 +4,7 @@ import { publicDb } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession, useAnyPlayerId } from '../../lib/playerSession';
 import { colors, styles } from '../../theme';
-import { formatDate, STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
+import { formatDate, matchDateLabel, STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
 import { MatchTypeBadge } from '../../lib/matchTypes';
 import Loader from '../../components/Loader';
 import EmptyState from '../../components/EmptyState';
@@ -20,6 +20,8 @@ type Match = {
   category: string | null; alliance_id: string | null; max_players: number | null;
   alliance_a_id?: string | null; alliance_b_id?: string | null;
   created_at: string; event_id?: string | null; _fromAlliance?: boolean;
+  starts_at?: string | null; starts_mode?: string | null; starts_label?: string | null;
+  map_name?: string | null; game_speed?: string | null; image_url?: string | null;
 };
 type MatchRequest = {
   id: string; name: string; description: string | null; match_type: string | null;
@@ -74,7 +76,7 @@ export default function DashboardPage() {
 
   const { data, loading, error, reload } = useApi<{ matches: Match[]; alliances: Alliance[]; requests: MatchRequest[]; externals: ExternalGame[]; externalRooms: ExternalRoom[]; events: MatchEvent[]; confirmedByMatch: Map<string, number> }>(async () => {
     const [{ data: pub, error: e1 }, { data: als, error: e2 }, { data: req, error: e3 }, { data: ext, error: e4 }, { data: xrooms, error: e5 }, { data: evs, error: e6 }] = await Promise.all([
-      publicDb.from('public_matches_view').select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id').order('created_at', { ascending: false }).limit(50),
+      publicDb.from('public_matches_view').select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id, starts_at, starts_mode, starts_label, map_name, game_speed, image_url').order('created_at', { ascending: false }).limit(50),
       publicDb.from('alliances').select('id, name, tag, verification_status'),
       publicDb.from('public_match_requests_view').select('id, name, description, match_type, max_players, status, created_at').order('created_at', { ascending: false }).limit(20),
       // Torneo aliado Batallon Supremay: republicado via partner-game-sync.
@@ -98,7 +100,7 @@ export default function DashboardPage() {
         const { data: player } = await publicDb.from('players').select('id, current_alliance_id').eq('id', pid).maybeSingle();
         if (player?.current_alliance_id) {
           const { data: am } = await publicDb.from('matches')
-            .select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id')
+            .select('id, slug, name, status, match_type, category, alliance_id, alliance_a_id, alliance_b_id, max_players, created_at, event_id, starts_at, starts_mode, starts_label, map_name, game_speed, image_url')
             .eq('alliance_id', player.current_alliance_id)
             .order('created_at', { ascending: false }).limit(50);
           const seen = new Set(matches.map((m) => m.id));
@@ -205,7 +207,12 @@ export default function DashboardPage() {
                     <VerificationBadge status={al.verification_status} />
                   </div>
                 )}
-                <p style={{ color: colors.muted, fontSize: 12, margin: 0 }}>{formatDate(m.created_at)} | Max: {m.max_players ?? '-'}</p>
+                {m.image_url ? <div style={{ margin: '0 -16px 10px', height: 110, backgroundImage: `url(${m.image_url})`, backgroundSize: 'cover', backgroundPosition: 'center' }} /> : null}
+                <p style={{ color: colors.muted, fontSize: 12, margin: 0 }}>
+                  📅 {matchDateLabel(m)} | Max: {m.max_players ?? '-'}
+                  {m.map_name ? ` | 🗺️ ${m.map_name}` : ''}
+                  {m.game_speed ? ` | ⏩ ${m.game_speed}` : ''}
+                </p>
               </Link>
             </Reveal>
           );
