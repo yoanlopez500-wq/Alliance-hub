@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { publicAnonDb as publicDb, getSessionToken } from '../../lib/api';
+import { publicAnonDb as publicDb, getSessionToken, SUPABASE_URL } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { usePlayerSession } from '../../lib/playerSession';
 import {
@@ -10,7 +10,7 @@ import {
 import { compareMatchResults } from '../../lib/ranking';
 import { colors, styles } from '../../theme';
 import { formatDate, matchDateLabel, STATUS_LABELS, STATUS_COLORS, TYPE_LABELS, badgeStyle } from '../../lib/format';
-import { MatchTypeBadge, useMatchTypes } from '../../lib/matchTypes';
+import { MatchTypeBadge } from '../../lib/matchTypes';
 import Loader from '../../components/Loader';
 import MatchQuestions from '../match/MatchQuestions';
 import { ResponsiblesCard } from '../match/MatchResponsibles';
@@ -18,10 +18,10 @@ import DataTable from '../../components/DataTable';
 import Button from '../../components/Button';
 import RulesBlocksView from '../../components/RulesBlocksView';
 import Reveal from '../../components/Reveal';
-import ShareLinkButton from '../../components/ShareLinkButton';
+import { buildMatchShareText, matchShareUrl } from '../../lib/shareMatch';
 import { DuelCard } from '../../components/PublicDuels';
 import { duelSlug, fetchPublicDuels, type PublicDuel } from '../../lib/publicDuels';
-import { absoluteUrl, isUuid, matchPath, playerPath, slugSegment } from '../../lib/slugs';
+import { isUuid, matchPath, playerPath, slugSegment } from '../../lib/slugs';
 import { buildRuleBlocks } from '../../lib/rulesAcceptance';
 import TransparencySection from '../match/TransparencySection';
 
@@ -64,8 +64,7 @@ export default function GamePage() {
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentScroll, setConsentScroll] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const { types: matchTypesList } = useMatchTypes();
+  const [copied, setCopied] = useState<'link' | 'text' | null>(null);
 
   const { data, loading, error, reload } = useApi<{
     match: Match; alliances: Record<string, Alliance>; me: {
@@ -215,28 +214,19 @@ export default function GamePage() {
   const confirmed = me.regStatus === 'confirmed' || me.regStatus === 'approved';
   const isRegistered = !!me.regStatus;
 
-  // Texto listo para copiar y pegar e invitar amigos por Discord/WhatsApp.
-  const typeNames = new Map((matchTypesList ?? []).map((t) => [t.id, t.name]));
-  async function shareMatch(match: Match, typeLabel: string | null | undefined) {
-    const regUrl = match.is_private
-      ? null
-      : `${window.location.origin}/registro?match=${slugSegment(match)}`;
-    const lines = [
-      `⚔️ ${match.name} — AllianceHub`,
-      typeLabel ? `Tipo: ${typeLabel}` : null,
-      match.max_players ? `Máx. jugadores: ${match.max_players}` : null,
-      match.description
-        ? `\n${match.description.split('\n')
-            .filter((l) => !/(contrase|password|passwd|clave\s*(de\s*)?(la\s*)?partida)\s*[:=]/i.test(l))
-            .join('\n').trim()}`
-        : null,
-      regUrl ? `\nApúntate aquí: ${regUrl}` : '\nPide el enlace de invitación al organizador.',
-    ].filter(Boolean);
-    const text = lines.join('\n');
+  // Compartir: dos opciones claras. «Solo enlace» copia la ruta share
+  // (preview con nombre/descripción/portada en WhatsApp/Discord y
+  // redirección a esta ficha); «con descripción» copia además el texto
+  // listo para pegar. Privada: solo si el enlace lleva la invitación
+  // (token); nombre/descripción sí van, ID/contraseña nunca.
+  const shareable = !m.is_private || Boolean(shareToken);
+  const shareUrl = matchShareUrl(
+    SUPABASE_URL, slugSegment(m), m.is_private ? shareToken : null);
+  async function copyShare(kind: 'link' | 'text') {
+    const text = kind === 'link' ? shareUrl : buildMatchShareText(m, shareUrl);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Fallback para navegadores sin clipboard API en contexto seguro
       const ta = document.createElement('textarea');
       ta.value = text;
       document.body.appendChild(ta);
@@ -244,8 +234,8 @@ export default function GamePage() {
       document.execCommand('copy');
       document.body.removeChild(ta);
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    setCopied(kind);
+    setTimeout(() => setCopied(null), 2500);
   }
 
   let allianceLabel = '🌐 Global';
@@ -293,15 +283,15 @@ export default function GamePage() {
           )}
           {confirmed && <span style={badgeStyle('rgba(76,175,80,0.15)', colors.success)}>✓ Registrado</span>}{' '}
           {me.regStatus === 'pending' && <span style={badgeStyle('rgba(255,193,7,0.15)', '#ffd54f')}>⏳ Esperando aprobacion</span>}
-          {session && (
-            <button onClick={() => shareMatch(m, typeNames.get(m.match_type ?? '') ?? m.match_type)} style={{ ...styles.btnGhost, marginLeft: 8 }}>
-              {copied ? '✓ Copiado' : '📋 Copiar invitación'}
-            </button>
-          )}
-          {!m.is_private && (
-            <span style={{ marginLeft: 8 }}>
-              <ShareLinkButton url={absoluteUrl(matchPath(m))} title={`${m.name} · AllianceHub`} label="🔗 Compartir partida" />
-            </span>
+          {shareable && (
+            <>
+              <button onClick={() => void copyShare('link')} style={{ ...styles.btnGhost, marginLeft: 8 }}>
+                {copied === 'link' ? '✓ Enlace copiado' : '📋 Copiar solo enlace'}
+              </button>
+              <button onClick={() => void copyShare('text')} style={{ ...styles.btnGhost, marginLeft: 8 }}>
+                {copied === 'text' ? '✓ Copiado con descripción' : '📋 Copiar con descripción'}
+              </button>
+            </>
           )}
         </div>
       </Reveal>

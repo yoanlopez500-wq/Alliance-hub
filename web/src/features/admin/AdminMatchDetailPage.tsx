@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { publicDb } from '../../lib/api';
+import { publicDb, SUPABASE_URL } from '../../lib/api';
 import { fetchKdRows, fetchGameRoster, fetchGameStartDate, ApiImportRateLimited, apiImportRemaining, markApiImport } from '../../lib/apiImport';
 import AdminGate from '../../components/AdminGate';
 import { useAdmin, loadAlliances, allianceById, badge, isSuperadminRole, isStaffRole, type Alliance } from '../../lib/admin';
@@ -21,7 +21,8 @@ import MatchIdentificationRoster from '../match/MatchIdentificationRoster';
 import { identificationFormUrl } from '../../lib/matchIdentification';
 import { ResponsiblesManager } from '../match/MatchResponsibles';
 import { getOrCreateNamedShortLink, revokeShortLink, shortLinkUrl } from '../../lib/shortLinks';
-import { absoluteUrl, matchPath, matchShortLinkName } from '../../lib/slugs';
+import { absoluteUrl, matchPath, matchShortLinkName, slugSegment } from '../../lib/slugs';
+import { buildMatchShareText, matchShareUrl } from '../../lib/shareMatch';
 
 const SORT_KEY = 'ah2_match_results_sort';
 
@@ -859,6 +860,13 @@ function MatchDetail() {
 
   const alli = allianceById(alliances, match.alliance_id);
   const shareUrl = absoluteUrl(matchPath(match));
+  // Enlace con preview (WhatsApp/Discord): ruta share con OG de esta
+  // partida. Privada lleva la invitación; borrador/cancelada/archivada
+  // no se comparte hasta abrirla (preview genérica en servidor).
+  const previewUrl = matchShareUrl(
+    SUPABASE_URL, slugSegment(match),
+    match.is_private ? match.share_token : null);
+  const shareDead = ['draft', 'cancelled', 'archived'].includes(match.status);
 
   return (
     <div>
@@ -925,6 +933,23 @@ function MatchDetail() {
               disabled={!shortUrl}
               onClick={() => { navigator.clipboard?.writeText(shortUrl); say('Copiado'); }}
             >Copiar</Button>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+            <Button
+              variant="ghost"
+              disabled={shareDead}
+              onClick={() => { navigator.clipboard?.writeText(previewUrl); say('Enlace copiado (con preview en WhatsApp/Discord)'); }}
+            >📋 Copiar solo enlace</Button>
+            <Button
+              variant="ghost"
+              disabled={shareDead}
+              onClick={() => { navigator.clipboard?.writeText(buildMatchShareText(match, previewUrl)); say('Copiado con descripción'); }}
+            >📋 Copiar con descripción</Button>
+            {shareDead && (
+              <span style={{ fontSize: 12, color: colors.muted, alignSelf: 'center' }}>
+                Borrador/cancelada: ábrela para poder compartirla con preview.
+              </span>
+            )}
           </div>
           <p style={{ margin: '8px 0 0', fontSize: 12, color: colors.muted }}>
             {shortUrl
