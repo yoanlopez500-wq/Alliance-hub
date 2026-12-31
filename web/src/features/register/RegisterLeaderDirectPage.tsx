@@ -7,6 +7,8 @@ import Button from '../../components/Button';
 import { Input, Select, TextArea } from '../../components/Field';
 import Loader from '../../components/Loader';
 import { VerificationBadge } from '../../components/Badge';
+import Captcha, { captchaMissing } from '../auth/captcha';
+import { sendConfirmationEmail, CHECK_EMAIL_NOTICE } from '../auth/ConfirmEmailPage';
 import { findSimilarAlliances, similarWarningText, BLOCKED_ACTIONS_TEXT, type SimilarHit } from '../../lib/verification';
 
 interface AllianceOpt { id: string; name: string; tag: string | null; slug: string | null; verification_status: string | null }
@@ -42,6 +44,7 @@ export default function RegisterLeaderDirectPage() {
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
 
   useEffect(() => {
     if (playerId) setSupremacyId(String(playerId));
@@ -78,8 +81,8 @@ export default function RegisterLeaderDirectPage() {
     setNotice('');
     const name = displayName.trim();
     if (!name) { setFormError('El nombre visible es obligatorio.'); return; }
-    if (!email || !password || password.length < 6) {
-      setFormError('Email válido y contraseña de mínimo 6 caracteres son requeridos.');
+    if (!email || !password || password.length < 10) {
+      setFormError('Email válido y contraseña de mínimo 10 caracteres son requeridos.');
       return;
     }
     if (password !== password2) { setFormError('Las contraseñas no coinciden.'); return; }
@@ -112,6 +115,8 @@ export default function RegisterLeaderDirectPage() {
       return;
     }
 
+    const cm = captchaMissing(captchaToken);
+    if (cm) { setFormError(cm); return; }
     setSubmitting(true);
     try {
       const token = getSessionToken();
@@ -139,11 +144,8 @@ export default function RegisterLeaderDirectPage() {
       });
       const data: any = await resp.json().catch(() => ({}));
       if (resp.ok && data?.success) {
-        setNotice(data.message || 'Cuenta creada.');
-        try {
-          await publicDb.auth.signInWithPassword({ email, password });
-        } catch { /* si falla, el login queda a mano */ }
-        setTimeout(() => navigate('/admin/leader-dashboard'), 1500);
+        const err = await sendConfirmationEmail(email.trim());
+        setNotice(err ? 'Cuenta creada, pero no se pudo enviar el correo de confirmación (' + err + '). Pídelo de nuevo en /confirmar-correo.' : CHECK_EMAIL_NOTICE);
         return;
       }
       setFormError(data?.error || 'Error al crear la cuenta (HTTP ' + resp.status + ').');
@@ -237,7 +239,7 @@ export default function RegisterLeaderDirectPage() {
           <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={50} style={{ width: '100%', marginBottom: 12 }} placeholder="Ej: Matadoremio" />
           <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Email *</label>
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
-          <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Contraseña * (mín. 6 caracteres)</label>
+          <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Contraseña * (mín. 10 caracteres)</label>
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
           <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Repetir contraseña *</label>
           <Input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
@@ -263,6 +265,7 @@ export default function RegisterLeaderDirectPage() {
 
           {formError && <div style={{ color: colors.danger, fontSize: 13, marginBottom: 12 }}>{formError}</div>}
           {notice && <div style={{ color: colors.success, fontSize: 13, marginBottom: 12 }}>{notice}</div>}
+          <Captcha onToken={setCaptchaToken} />
           <Button type="submit" disabled={submitting || alliances === null} style={{ width: '100%' }}>
             {submitting ? 'Creando cuenta…' : 'Crear mi cuenta de líder'}
           </Button>

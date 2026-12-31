@@ -4,6 +4,8 @@ import { serverApi, publicDb, setSessionToken, setAdminSessionMarker } from '../
 import Button from '../../components/Button';
 import { Input } from '../../components/Field';
 import { styles, colors } from '../../theme';
+import Captcha, { captchaMissing } from './captcha';
+import { sendConfirmationEmail } from './ConfirmEmailPage';
 
 const RESET_REDIRECT_URL = 'https://alliancehub.app/reset-password';
 const INVITE_CODE_RE = /^AH[A-Z0-9]{6,10}$/i;
@@ -59,6 +61,8 @@ export default function LoginPage() {
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
 
   async function loginPlayer(e: React.FormEvent) {
     e.preventDefault();
@@ -78,7 +82,9 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true); setError(null);
     try {
-      const { data, error: authErr } = await publicDb.auth.signInWithPassword({ email, password });
+      const cm = captchaMissing(captchaToken); if (cm) throw new Error(cm);
+      const { data, error: authErr } = await publicDb.auth.signInWithPassword({ email, password, options: captchaToken ? { captchaToken } : undefined });
+      if (authErr && /confirm/i.test(authErr.message)) setUnconfirmed(true);
       if (authErr || !data.session) throw new Error(authErr?.message ?? 'login rechazado');
       setAdminSessionMarker();
       localStorage.setItem('ah2_nav_mode', 'admin');
@@ -99,8 +105,11 @@ export default function LoginPage() {
     }
     setResetBusy(true);
     try {
+      const cm = captchaMissing(captchaToken);
+      if (cm) { setResetNotice(cm); setResetBusy(false); return; }
       const { error: resetErr } = await publicDb.auth.resetPasswordForEmail(target, {
         redirectTo: RESET_REDIRECT_URL,
+        captchaToken: captchaToken ?? undefined,
       });
       if (resetErr) throw resetErr;
       setResetNotice('Si existe una cuenta admin con ese email, el enlace de recuperación acaba de enviarse. Revisa también spam.');
@@ -164,6 +173,7 @@ export default function LoginPage() {
                 {resetNotice}
               </p>
             )}
+            <Captcha onToken={setCaptchaToken} />
             <Button type="submit" disabled={resetBusy} style={{ width: '100%' }}>
               {resetBusy ? 'Enviando…' : 'Enviar enlace de recuperación'}
             </Button>
@@ -192,7 +202,17 @@ export default function LoginPage() {
             <form onSubmit={loginAdmin}>
               <Input type="email" placeholder="Email admin" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
               <Input type="password" placeholder="Contraseña" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+              <Captcha onToken={setCaptchaToken} />
               <Button type="submit" disabled={busy} style={{ width: '100%' }}>Entrar como admin</Button>
+              {unconfirmed && (
+                <p style={{ fontSize: 13, color: colors.muted }}>
+                  Tu correo aún no está confirmado. Revisa tu bandeja (y spam) o{' '}
+                  <button type="button" style={AUTH_LINK_STYLE} onClick={async () => {
+                    const err = await sendConfirmationEmail(email);
+                    setError(err ? 'No se pudo reenviar: ' + err : 'Enlace de confirmación reenviado. Revisa tu correo.');
+                  }}>reenvía el enlace de confirmación</button>.
+                </p>
+              )}
             </form>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
               <button type="button" style={AUTH_LINK_STYLE} onClick={() => { setAdminPanel('reset'); setError(null); }}>

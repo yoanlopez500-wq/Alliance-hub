@@ -203,7 +203,7 @@ Deno.serve(async (req: Request) => {
   const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
     email,
     password,
-    email_confirm: true,
+    email_confirm: false,
     user_metadata: { display_name: displayName },
   });
   if (createError || !created?.user) {
