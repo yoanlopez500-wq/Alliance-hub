@@ -4,6 +4,8 @@ import { styles, colors } from '../../theme';
 import { Input } from '../../components/Field';
 import Button from '../../components/Button';
 import { publicDb, getSessionToken, getStoredPlayerId } from '../../lib/api';
+import Captcha, { captchaMissing } from '../auth/captcha';
+import { sendConfirmationEmail, CHECK_EMAIL_NOTICE } from '../auth/ConfirmEmailPage';
 
 /**
  * Registro de OFICIAL por invitacion de su lider (decision del usuario):
@@ -25,6 +27,8 @@ export default function RegisterOfficerPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const [nomInfo, setNomInfo] = useState<{ role: string; display_title: string | null; allianceName: string } | null>(null);
 
   // Info del nombramiento para mostrar (si la RLS lo deja leer; si no,
@@ -49,10 +53,13 @@ export default function RegisterOfficerPage() {
     })();
   }, [nominationId]);
 
-  if (done) return <Navigate to="/login" replace />;
+  if (done) return (<div style={{ display: 'flex', justifyContent: 'center' }}><div style={{ ...styles.card, maxWidth: 420, width: '100%', textAlign: 'center' }}><p>{notice || CHECK_EMAIL_NOTICE}</p><p><Link to="/login?mode=admin" style={{ color: colors.accent }}>Ir a iniciar sesión</Link></p></div></div>);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    const cm = captchaMissing(captchaToken);
+    if (cm) { setError(cm); return; }
+    if (password.length < 10) { setError('La contraseña debe tener mínimo 10 caracteres.'); return; }
     setBusy(true); setError(null);
     try {
       // H3 (3 dic 2026): si hay sesion de jugador, se manda para que el
@@ -73,6 +80,8 @@ export default function RegisterOfficerPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
+      const err = await sendConfirmationEmail(email.trim());
+      setNotice(err ? 'Cuenta creada, pero no se pudo enviar el correo de confirmación (' + err + '). Pídelo de nuevo en /confirmar-correo.' : CHECK_EMAIL_NOTICE);
       setDone(true);
     } catch (e2: any) {
       setError(e2.message);
@@ -102,7 +111,8 @@ export default function RegisterOfficerPage() {
           )}
           <Input placeholder="Tu nombre visible" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
           <Input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Input type="password" placeholder="Contraseña (mín. 6)" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Input type="password" placeholder="Contraseña (mín. 10)" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Captcha onToken={setCaptchaToken} />
           <Button type="submit" disabled={busy} style={{ width: '100%' }}>
             {nominationId ? 'Aceptar y crear mi cuenta' : 'Crear mi cuenta de oficial'}
           </Button>

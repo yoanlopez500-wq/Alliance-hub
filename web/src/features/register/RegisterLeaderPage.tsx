@@ -5,6 +5,8 @@ import { colors, styles } from '../../theme';
 import Button from '../../components/Button';
 import { Input } from '../../components/Field';
 import Loader from '../../components/Loader';
+import Captcha, { captchaMissing } from '../auth/captcha';
+import { sendConfirmationEmail, CHECK_EMAIL_NOTICE } from '../auth/ConfirmEmailPage';
 
 interface InviteInfo {
   player_id: number | null;
@@ -37,6 +39,8 @@ export default function RegisterLeaderPage() {
   const [supremacyId, setSupremacyId] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [doneNotice, setDoneNotice] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -131,8 +135,8 @@ export default function RegisterLeaderPage() {
       setFormError('El nombre visible es obligatorio.');
       return;
     }
-    if (!email || !password || password.length < 6) {
-      setFormError('Email válido y contraseña de mínimo 6 caracteres son requeridos.');
+    if (!email || !password || password.length < 10) {
+      setFormError('Email válido y contraseña de mínimo 10 caracteres son requeridos.');
       return;
     }
     if (password !== password2) {
@@ -151,6 +155,8 @@ export default function RegisterLeaderPage() {
         return;
       }
     }
+    const cm = captchaMissing(captchaToken);
+    if (cm) { setFormError(cm); return; }
     setSubmitting(true);
     try {
       const result = await signupViaEdgeFunction({
@@ -162,13 +168,10 @@ export default function RegisterLeaderPage() {
         supremacyId: supremacyId.trim(),
       });
       if (result.success) {
-        // La cuenta ya existe; entrar directo para que el panel funcione
-        // en cuanto aterriza (createUser por admin API no abre sesion).
-        try {
-          await publicDb.auth.signInWithPassword({ email, password });
-        } catch { /* si falla, el login queda a mano */ }
-        const isAllianceLeader = !invite?.role || invite.role === 'alliance_leader';
-        setTimeout(() => navigate(isAllianceLeader ? '/admin/leader-dashboard' : '/admin'), 1500);
+        // Verificación de correo: la cuenta nace sin confirmar; se envía el
+        // enlace y no se entra hasta confirmarlo.
+        const err = await sendConfirmationEmail(email.trim());
+        setDoneNotice(err ? 'Cuenta creada, pero no se pudo enviar el correo de confirmación (' + err + '). Pídelo de nuevo en /confirmar-correo.' : CHECK_EMAIL_NOTICE);
       } else {
         setFormError(result.message || 'Error al crear la cuenta.');
       }
@@ -194,7 +197,8 @@ export default function RegisterLeaderPage() {
           </div>
         )}
 
-        {state === 'form' && invite && (
+        {doneNotice && <p style={{ color: colors.success, fontSize: 14, textAlign: 'center' }}>{doneNotice}</p>}
+        {state === 'form' && invite && !doneNotice && (
           <>
             <p style={{ textAlign: 'center', color: colors.muted, fontSize: 14 }}>
               {isAllianceLeader ? (
@@ -225,7 +229,7 @@ export default function RegisterLeaderPage() {
               <Input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={50} style={{ width: '100%', marginBottom: 12 }} placeholder="Ej: Matadoremio" />
               <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Email *</label>
               <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
-              <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Contraseña * (mín. 6 caracteres)</label>
+              <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Contraseña * (mín. 10 caracteres)</label>
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
               <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Repetir contraseña *</label>
               <Input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
@@ -245,6 +249,7 @@ export default function RegisterLeaderPage() {
               <label style={{ display: 'block', fontSize: 13, color: colors.muted, marginBottom: 4 }}>Discord (opcional — ID numérico para DMs del bot)</label>
               <Input value={discordUserId} onChange={(e) => setDiscordUserId(e.target.value)} style={{ width: '100%', marginBottom: 16 }} placeholder="Ej: 123456789012345678" />
               {formError && <div style={{ color: colors.danger, fontSize: 13, marginBottom: 12 }}>{formError}</div>}
+              <Captcha onToken={setCaptchaToken} />
               <Button type="submit" disabled={submitting} style={{ width: '100%' }}>
                 {submitting ? 'Creando cuenta…' : `Crear cuenta de ${label.toLowerCase()}`}
               </Button>

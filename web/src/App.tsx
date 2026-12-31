@@ -36,6 +36,7 @@ const ChatPage = lazy(() => import('./features/chat/ChatPage'));
 const AvisoLegalPage = lazy(() => import('./features/legal/AvisoLegalPage'));
 const NotFoundPage = lazy(() => import('./features/legal/NotFoundPage'));
 const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage'));
+const ConfirmEmailPage = lazy(() => import('./features/auth/ConfirmEmailPage'));
 const RegisterPage = lazy(() => import('./features/register/RegisterPage'));
 const CreateMatchRequestPage = lazy(() => import('./features/match/CreateMatchRequestPage'));
 const MatchIdentificationForm = lazy(() => import('./features/match/MatchIdentificationForm'));
@@ -508,6 +509,7 @@ export default function App() {
           <Route path="/registro/oficial" element={<RegisterOfficerPage />} />
           <Route path="/aviso-legal" element={<AvisoLegalPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/confirmar-correo" element={<ConfirmEmailPage />} />
           <Route path="/cuenta" element={<AccountPage />} />
           <Route path="/alianza/sanciones" element={
             myAllianceId ? <SancionesPage allianceId={myAllianceId} /> :

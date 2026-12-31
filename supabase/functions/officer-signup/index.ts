@@ -140,7 +140,7 @@ Deno.serve(async (req: Request) => {
 
   // 2) Crear usuario auth (email_confirm: entra directo)
   const { data: created, error: userErr } = await supabaseAdmin.auth.admin.createUser({
-    email, password, email_confirm: true,
+    email, password, email_confirm: false,
     user_metadata: { display_name: displayName || email.split("@")[0] },
   });
   if (userErr || !created.user) {
