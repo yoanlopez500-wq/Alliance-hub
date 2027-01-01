@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { publicDb, getSessionToken } from '../../lib/api';
+import { publicDb, getSessionToken, setSessionToken } from '../../lib/api';
 import { usePlayerSession, getStoredPlayerName } from '../../lib/playerSession';
 import { formatDateTime } from '../../lib/format';
 import { colors, styles } from '../../theme';
@@ -18,7 +18,7 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 };
 
 interface LeaderRequest {
-  id: number;
+  id: string;
   status: string;
   created_at: string;
   alliance_name: string;
@@ -38,13 +38,17 @@ export default function ApplyLeaderPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sessionInvalid, setSessionInvalid] = useState(false);
 
   const loadExisting = useCallback(async (pid: number) => {
     try {
-      const { data } = await publicDb.from('alliance_leader_requests').select('*')
-        .eq('player_id', pid).in('status', ['pending', 'under_review', 'approved'])
-        .order('created_at', { ascending: false }).limit(1);
-      const req = data && data.length > 0 ? (data[0] as LeaderRequest) : null;
+      // 31 dic 2026: la tabla ya no se lee sin sesion; el estado propio
+      // viene por RPC que exige el token de jugador.
+      const { data } = await publicDb.rpc('get_my_leader_request', {
+        p_player_id: pid, p_token: getSessionToken(),
+      });
+      const row = data && data.length > 0 ? (data[0] as LeaderRequest) : null;
+      const req = row && ['pending', 'under_review', 'approved'].includes(row.status) ? row : null;
       setRequest(req);
       if (req?.status === 'approved') {
         try {
@@ -62,17 +66,39 @@ export default function ApplyLeaderPage() {
   }, []);
 
   useEffect(() => {
-    if (playerId) loadExisting(playerId);
-    else if (!loading) setRequest(null);
+    if (!playerId) {
+      if (!loading) setRequest(null);
+      return;
+    }
+    // 31 dic 2026: el token guardado puede ya no existir (transferencia de
+    // sesion a otro dispositivo o limpieza de 30 dias). Sin validar, la
+    // pagina fingia que no habia solicitud y mostraba el formulario.
+    let cancelled = false;
+    (async () => {
+      const { data: valid } = await publicDb.rpc('validate_player_session', {
+        p_player_id: playerId, p_token: getSessionToken(),
+      });
+      if (cancelled) return;
+      if (valid !== true) {
+        setSessionInvalid(true);
+        setRequest(null);
+        return;
+      }
+      setSessionInvalid(false);
+      loadExisting(playerId);
+    })();
+    return () => { cancelled = true; };
   }, [playerId, loading, loadExisting]);
 
   if (loading) return <Loader />;
 
-  if (!playerId) {
+  if (!playerId || sessionInvalid) {
     return (
       <div style={{ maxWidth: 520, margin: '60px auto', padding: 16, textAlign: 'center' }}>
-        <p style={{ color: colors.muted, marginBottom: 16 }}>Debes iniciar sesion como jugador para solicitar el liderazgo de una alianza.</p>
-        <Link to="/login?redirect=/lider/solicitud" style={{ ...styles.btnPrimary, display: 'inline-block', padding: '10px 18px', textDecoration: 'none', fontSize: 14 }}>
+        <p style={{ color: colors.muted, marginBottom: 16 }}>{sessionInvalid
+          ? 'Tu sesion de jugador en este dispositivo ya no es valida (puede pasar si transferiste tu sesion a otro dispositivo). Vuelve a entrar con tu ID y nombre para ver el estado de tu solicitud.'
+          : 'Debes iniciar sesion como jugador para solicitar el liderazgo de una alianza.'}</p>
+        <Link to="/login?redirect=/lider/solicitud" onClick={() => { if (sessionInvalid) setSessionToken(null); }} style={{ ...styles.btnPrimary, display: 'inline-block', padding: '10px 18px', textDecoration: 'none', fontSize: 14 }}>
           🎮 Ir al login de jugador
         </Link>
         <p style={{ color: colors.muted, fontSize: 12, marginTop: 12 }}>Al entrar volveras aqui automaticamente para continuar tu solicitud.</p>
@@ -108,8 +134,10 @@ export default function ApplyLeaderPage() {
         if (pe) throw new Error('Error creando jugador: ' + pe.message);
       }
 
-      const { data: existingReq } = await publicDb.from('alliance_leader_requests')
-        .select('id, status').eq('player_id', supremacyId).in('status', ['pending', 'under_review']).maybeSingle();
+      const { data: mine } = await publicDb.rpc('get_my_leader_request', {
+        p_player_id: supremacyId, p_token: getSessionToken(),
+      });
+      const existingReq = mine && mine.length > 0 && ['pending', 'under_review'].includes(mine[0].status) ? mine[0] : null;
       if (existingReq) throw new Error('Ya tienes una solicitud pendiente. Espera la respuesta del equipo.');
 
       const { error: insErr } = await publicDb.from('alliance_leader_requests').insert({
@@ -123,7 +151,10 @@ export default function ApplyLeaderPage() {
         member_count: memberCount,
         status: 'pending',
       });
-      if (insErr) throw new Error(insErr.message);
+      if (insErr) {
+        if (insErr.code === '23505') throw new Error('Ya tienes una solicitud pendiente. Espera la respuesta del equipo.');
+        throw new Error(insErr.message);
+      }
 
       setSuccess('Solicitud enviada correctamente. Un superadmin la revisara pronto.');
       loadExisting(playerId);
