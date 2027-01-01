@@ -54,12 +54,22 @@ export async function loadResponsibles(matchId: string): Promise<Responsible[]> 
   });
 }
 
+/** Ficha publica: RPC sin UUID interno, solo nombre/rol/contacto intencional. */
+export async function loadResponsiblesPublic(matchId: string): Promise<Responsible[]> {
+  const { data } = await publicDb.rpc('get_match_responsibles_public', { p_match_id: matchId });
+  const rows = (data as { display_name: string | null; role: string; tag: string | null; contact_discord: string | null; contact_email: string | null }[] | null) ?? [];
+  return rows.map((r, i) => ({
+    admin_user_id: String(i), display_name: r.display_name, role: r.role, tag: r.tag,
+    contact_discord: r.contact_discord, contact_email: r.contact_email,
+  }));
+}
+
 /** Ficha publica de contactos de los responsables de la partida (GamePage). */
 export function ResponsiblesCard({ matchId }: { matchId: string }) {
   const [list, setList] = useState<Responsible[] | null>(null);
   useEffect(() => {
     let cancelled = false;
-    loadResponsibles(matchId).then((r) => { if (!cancelled) setList(r); });
+    loadResponsiblesPublic(matchId).then((r) => { if (!cancelled) setList(r); });
     return () => { cancelled = true; };
   }, [matchId]);
 
