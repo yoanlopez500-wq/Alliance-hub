@@ -1,0 +1,32 @@
+name: Seguridad (regresión pentest)
+
+# Batería solo lectura contra producción con la anon key pública (secreto ya
+# existente del despliegue). Falla si reaparece una exposición cerrada o una
+# función revocada a anon vuelve a ser ejecutable. Sin service_role.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seguridad-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bateria:
+    name: Batería de seguridad
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pruebas de regresión (solo lectura)
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: python3 scripts/pruebas-seguridad.py
