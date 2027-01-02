@@ -10,7 +10,7 @@ import Loader from '../../components/Loader';
 /**
  * CreateMatchRequestPage — cualquier jugador registrado propone una partida
  * casual. La partida NO se crea directamente: queda como solicitud pendiente
- * que el staff aprueba desde /admin/partidas. Anti-spam: 1 pendiente por jugador.
+ * que el staff aprueba desde el Panel de Alianzas. Anti-spam: 1 pendiente por jugador.
  */
 export default function CreateMatchRequestPage() {
   const { session, loading } = usePlayerSession();
@@ -92,7 +92,7 @@ export default function CreateMatchRequestPage() {
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
               <Button onClick={() => navigate('/partidas')}>Ver lobby</Button>
-              <Button variant="ghost" onClick={() => navigate('/mi-espacio')}>Mi espacio</Button>
+              <Button variant="ghost" onClick={() => { window.location.href = 'https://panel.alliancehub.app/?area=alianza'; }}>Mi espacio en el Panel</Button>
             </div>
           </div>
         ) : (

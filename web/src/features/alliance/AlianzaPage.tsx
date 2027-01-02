@@ -103,7 +103,7 @@ export default function AlianzaPage() {
   const isOwnColeader = me?.officerRole === 'co_leader' && me?.managedAllianceId === id;
   const isStaffOfThis = isStaffRole(admin?.role) && admin?.alliance_id === id;
   const canManage = isOwnLeader || isOwnColeader || isStaffOfThis;
-  const manageTo = isOwnColeader && !isOwnLeader && !isStaffOfThis ? '/oficial/alianza' : '/admin/leader-dashboard';
+  const manageTo = 'https://panel.alliancehub.app/?area=alianza';
 
   const { data, loading, error } = useApi(async () => {
     const [a, ann, rules, members, matches, flags, claims] = await Promise.all([

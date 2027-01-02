@@ -576,8 +576,8 @@ export default function NovedadesPage() {
                 {quick('/rankings', 'Rankings con podios', '🏆')}
                 {quick('/jugadores', 'Mercado de jugadores', '🧾')}
                 {quick('/alianzas', 'Directorio de alianzas', '🏴')}
-                {quick('/admin/leader-dashboard', 'Panel de líder', '🛡')}
-                {quick('/admin/prestigios', 'Administrar prestigios', '⚜️')}
+                {quick('https://panel.alliancehub.app/?area=alianza', 'Panel de líder', '🛡')}
+                {quick('https://panel.alliancehub.app/?area=gestion', 'Administrar prestigios', '⚜️')}
               </div>
             </Reveal>
             <Reveal delay={140}>

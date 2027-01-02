@@ -38,7 +38,8 @@ export default function EntryCodePage() {
         ? `¡Bienvenido a ${data.section_name}, ${data.username}!`
         : `¡Bienvenido, ${data.username}!`);
       window.setTimeout(() => {
-        navigate(data.section_slug ? `/a/${data.section_slug}` : '/mi-espacio', { replace: true });
+        if (data.section_slug) navigate(`/a/${data.section_slug}`, { replace: true });
+        else window.location.replace('https://panel.alliancehub.app/?area=alianza');
       }, 1400);
     })();
   }, [params, navigate]);

@@ -54,6 +54,7 @@ const corsHeaders = {
 // acotada a ese sitio exacto, no es un comodin general de *.web.app.
 const ALLOWED_ORIGINS = [
   'https://alliancehub.app',
+  'https://panel.alliancehub.app',
   'https://tactics.alliancehub.app',
   'https://alliancehub-tactics.web.app',
   'http://localhost:5173',
