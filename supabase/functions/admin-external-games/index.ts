@@ -8,8 +8,10 @@
 // ninguna política ni grants (solo service role). El navegador con la anon
 // key no puede guardar nada aquí aunque el usuario sea admin: RLS lo niega.
 // Esta función entra con service role y verifica que quien llama es staff
-// real (admin_users activo, rol superadmin / event_admin / moderator, la
-// misma definición de is_admin() tras el arreglo H2 del 3 dic 2026).
+// real (admin_users activo). Fase 5 (2 ene 2027): manda staff_role
+// efectivo (dual líder+event entra; role legacy solo si no hay
+// staff_role). Moderador: solo 'list' sin GID ni fetch_state; operar
+// (get/save/delete/check_fetch/record_fetch) es de event/super.
 //
 // Acciones (body JSON, siempre con JWT de Supabase Auth en Authorization):
 //   { action: 'list' }                        → eventos + has_game_id (sin el valor) + fetch_state por GID
@@ -78,7 +80,7 @@ type FetchCheck = {
   last_fetched_at: string | null
 }
 
-type AdminRow = { id: string; role: string; status: string; display_name: string | null }
+type AdminRow = { id: string; role: string; staff_role: string | null; status: string; display_name: string | null }
 
 async function getStaff(
   supa: ReturnType<typeof createClient>,
@@ -91,14 +93,17 @@ async function getStaff(
   if (error || !data?.user) return { error: json({ error: 'Sesión inválida' }, 401, origin) }
   const { data: admin, error: adminErr } = await supa
     .from('admin_users')
-    .select('id, role, status, display_name')
+    .select('id, role, staff_role, status, display_name')
     .eq('id', data.user.id)
     .eq('status', 'active')
     .maybeSingle()
   if (adminErr || !admin) return { error: json({ error: 'Sin cuenta de admin activa' }, 403, origin) }
   const row = admin as AdminRow
-  if (!STAFF_ROLES.includes(row.role)) return { error: json({ error: 'Se requiere rol de staff' }, 403, origin) }
-  return { admin: row }
+  const effective = row.staff_role ?? (STAFF_ROLES.includes(row.role) ? row.role : null)
+  if (!effective || !STAFF_ROLES.includes(effective)) {
+    return { error: json({ error: 'Se requiere rol de staff' }, 403, origin) }
+  }
+  return { admin: { ...row, staff_role: effective } }
 }
 
 const s = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -242,6 +247,10 @@ Deno.serve(async (req) => {
   }
 
   const action = body.action
+  const canOperate = admin.staff_role === 'superadmin' || admin.staff_role === 'event_admin'
+  if (!canOperate && action !== 'list') {
+    return json({ error: 'Solo staff de eventos opera eventos externos' }, 403, origin)
+  }
 
   // ---- list: todos los eventos (publicados o no) + si tienen GID (sí/no, sin el valor)
   // + estado de obtenciones por GID (última obtención y si ya se obtuvo hoy,
@@ -271,7 +280,8 @@ Deno.serve(async (req) => {
     }
     return json({
       events: (rows ?? []).map((r) => ({ ...(r as Record<string, unknown>), has_game_id: withGid.has((r as { id: string }).id) })),
-      fetch_state: fetchState,
+      // Moderador: sin fetch_state (las claves son GIDs privados).
+      fetch_state: canOperate ? fetchState : {},
     }, 200, origin)
   }
 
@@ -375,8 +385,9 @@ Deno.serve(async (req) => {
     }
     if (v.gameIdTouched) {
       if (v.gameId) {
+        await supa.from('external_game_data').delete().eq('external_game_id', id)
         const { error } = await supa.from('external_game_data')
-          .upsert({ external_game_id: id, game_id: v.gameId, updated_at: now }, { onConflict: 'external_game_id' })
+          .insert({ external_game_id: id, game_id: v.gameId, updated_at: now })
         if (error) return json({ error: 'Evento guardado, pero no se pudo guardar el GID' }, 500, origin)
       } else {
         const { error } = await supa.from('external_game_data').delete().eq('external_game_id', id)
