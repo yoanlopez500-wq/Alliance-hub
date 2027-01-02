@@ -48,7 +48,7 @@ export default function LandingPage() {
     (async () => {
       try {
         const [p, a, m, k] = await Promise.all([
-          publicDb.from('players').select('*', { count: 'exact', head: true }),
+          publicDb.from('players').select('id', { count: 'exact', head: true }),
           publicDb.from('alliances').select('*', { count: 'exact', head: true }),
           publicDb.from('public_matches_view').select('*', { count: 'exact', head: true }),
           publicDb.from('match_results').select('kills'),
