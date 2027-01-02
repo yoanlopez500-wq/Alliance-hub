@@ -39,7 +39,7 @@ export default function ResetPasswordPage() {
       const { error: upErr } = await publicDb.auth.updateUser({ password: newPass });
       if (upErr) throw upErr;
       setSuccess('Contrasena actualizada. Redirigiendo...');
-      setTimeout(() => { window.location.href = '/admin'; }, 2000);
+      setTimeout(() => { window.location.href = 'https://panel.alliancehub.app'; }, 2000);
     } catch (err: any) {
       setError('Error: ' + (err?.message ?? err));
     } finally {

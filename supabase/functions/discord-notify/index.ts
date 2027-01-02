@@ -303,7 +303,7 @@ Deno.serve(async (req: Request) => {
     let itemDesc: string | null = null
     let extraLine = ''
     let pendings: Record<string, string>[] = []
-    let reviewPath = '/admin/partidas'
+    let reviewPath = '/?area=competicion'
 
     if (kind === 'match_request') {
       const reqs = (await db(`match_requests?id=eq.${request_id}&select=id,requester_id,name,description,match_type,max_players,status,created_at`)) as {
@@ -330,7 +330,7 @@ Deno.serve(async (req: Request) => {
       itemDesc = req.description
       extraLine = `**Canal:** ${req.channel_url}`
       pendings = (await db('creator_profiles?status=eq.pending&select=channel_name&order=created_at.asc')) as { channel_name: string }[]
-      reviewPath = '/admin/creadores'
+      reviewPath = '/?area=moderacion'
     }
     // Normaliza la lista de pendientes a {name}
     const pendingNames = pendings.map((p: Record<string, string>) => ({ name: p.name ?? p.channel_name }))
@@ -364,7 +364,7 @@ Deno.serve(async (req: Request) => {
         ? `\n\n⏳ Quedan ${pendingNames.length} pendiente${pendingNames.length !== 1 ? 's' : ''}: ${pendingNames.slice(0, 5).map((p) => p.name).join(', ')}${pendingNames.length > 5 ? '…' : ''}`
         : `\n\n🎉 Ya no hay solicitudes pendientes.`
     }
-    desc += `\n\n🔗 [Revisar en AllianceHub](${SITE}${reviewPath})`
+    desc += `\n\n🔗 [Revisar en el Panel](https://panel.alliancehub.app${reviewPath})`
 
     if (dry_run) return json({ dry_run: true, title, pending: pendings.length })
 
