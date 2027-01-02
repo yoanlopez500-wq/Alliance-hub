@@ -38,6 +38,7 @@ const MODULES: Module[] = [
       'Detalle por partida con resultados y participantes.',
       'Soporte para tipos de partida y visibilidad pública/privada.',
       'Las partidas válidas alimentan rankings, podios y métricas.',
+      'Eventos con fecha, mapa, velocidad, cupo, equipos, reglas y portada.',
     ],
     link: '/partidas',
     linkLabel: 'Ver partidas',
@@ -188,20 +189,68 @@ const MODULES: Module[] = [
     roles: ['publico', 'jugador', 'lider', 'staff'],
   },
   {
-    id: 'chat',
+    id: 'chats-lideres',
     icon: '💬',
-    title: 'Chat comunitario',
-    tagline: 'Canales y mensajería interna.',
-    description: 'Chat en tiempo real para la comunidad y mensajería interna con staff. Incluye moderación de reportes de chat y límites según sesión/rol.',
+    title: 'Chats entre líderes (Panel)',
+    tagline: 'Comunicación directa entre líderes y oficiales.',
+    description: 'En el Panel de líderes hay una pestaña de Chats estilo mensajería: directos entre líderes y oficiales, canal propio por alianza, canal de líderes, anuncios y soporte, con contador de no leídos y notificaciones. Ideal para coordinar duelos sin depender de grupos externos.',
     highlights: [
-      'Canales públicos/comunitarios.',
-      'DMs o atención interna según permisos.',
-      'Reportes de chat para moderación.',
-      'Se apoya en la sesión activa y RLS.',
+      'Directos privados entre líderes, oficiales y staff.',
+      'Canal por alianza: cada comunidad ve solo lo suyo.',
+      'Canal de líderes para hablar entre comunidades y coordinar duelos.',
+      'Notificaciones y contador de no leídos en el teléfono.',
     ],
-    link: '/chat',
-    linkLabel: 'Abrir chat',
+    link: 'https://panel.alliancehub.app',
+    linkLabel: 'Abrir el Panel',
+    roles: ['lider', 'staff'],
+  },
+  {
+    id: 'duelos-retos',
+    icon: '🤝',
+    title: 'Duelos y retos entre alianzas',
+    tagline: 'Retar, aceptar y coordinar sin mensajes sueltos.',
+    description: 'Una alianza reta a otra, la otra acepta y la partida versus queda creada con inscripción, equipos y enlace para compartir. Los datos sensibles de partidas privadas solo los ven los confirmados.',
+    highlights: [
+      'Reto formal: una alianza reta, la otra acepta o rechaza.',
+      'Partidas versus con cupo, equipos y enlace con nombre.',
+      'Coordinación previa en el canal de líderes del Panel.',
+      'Resultados que alimentan rankings y prestigios.',
+    ],
+    link: '/partidas',
+    linkLabel: 'Ver partidas y duelos',
     roles: ['jugador', 'lider', 'staff'],
+  },
+  {
+    id: 'comunidad',
+    icon: '🏠',
+    title: 'Página de tu comunidad',
+    tagline: 'Tu espacio propio dentro de AllianceHub.',
+    description: 'Cada comunidad puede tener su página con su nombre, logo y enlaces con nombre, anunciar partidas y eventos y recibir solicitudes de ingreso. AllianceHub es neutral: tener página no implica alianza con nadie.',
+    highlights: [
+      'Página propia con identidad, anuncios y reglamento visible.',
+      'Enlaces compartibles con nombre, fáciles de recordar.',
+      'Formulario de ingreso con cartel y QR para reclutar.',
+      'Gestionada por tus líderes desde el Panel.',
+    ],
+    link: '/alianzas',
+    linkLabel: 'Ver comunidades',
+    roles: ['publico', 'jugador', 'lider', 'staff'],
+  },
+  {
+    id: 'tactics',
+    icon: '🧮',
+    title: 'Tactics: calculadora y planificador táctico',
+    tagline: 'Calcula combates y planifica tus partidas.',
+    description: 'Tactics es la calculadora y planificador táctico de AllianceHub: calculadora de combate normal y rápida, Academia para aprender las mecánicas del juego y Mis partidas para planificar.',
+    highlights: [
+      'Calculadora de combate con edificios, moral y terreno.',
+      'Calculadora rápida para cuentas al momento.',
+      'Academia con guías de mecánicas para nuevos y veteranos.',
+      'Mis partidas: planifica antes de entrar a jugar.',
+    ],
+    link: 'https://tactics.alliancehub.app',
+    linkLabel: 'Abrir Tactics',
+    roles: ['publico', 'jugador', 'lider', 'staff'],
   },
   {
     id: 'reglas',
@@ -266,13 +315,14 @@ const FLOWS: Record<Role, FlowStep[]> = {
     { n: '04', title: 'Reporta cuando toque', desc: 'Si hay incidente, genera reporte con contexto y evidencia.', link: '/reportar' },
   ],
   lider: [
-    { n: '01', title: 'Solicita o recupera liderazgo', desc: 'Presenta tu alianza y espera aprobación del staff.', link: '/lider/solicitud' },
-    { n: '02', title: 'Gestiona miembros', desc: 'Revisa miembros, agrega notas, reportes, strikes o expulsa si corresponde.', link: '/admin/leader-dashboard' },
-    { n: '03', title: 'Crea prestigios de alianza', desc: 'Define insignias propias con métricas estables y rareza fija.', link: '/admin/prestigios' },
-    { n: '04', title: 'Cuida tu espacio', desc: 'Actualiza Mi Espacio, anuncios e identidad pública de tu alianza.', link: '/mi-espacio' },
+    { n: '01', title: 'Pide tu página de comunidad', desc: 'Presenta tu alianza, consigue tu página propia y tu cuenta de líder.', link: '/lider/solicitud' },
+    { n: '02', title: 'Arma tu casa', desc: 'Completa censo, roles, reglamento y conducta de tu alianza en el Panel.', link: 'https://panel.alliancehub.app' },
+    { n: '03', title: 'Habla con otros líderes', desc: 'Saluda en el canal de líderes y coordina duelos por chat, sin grupos externos.', link: 'https://panel.alliancehub.app' },
+    { n: '04', title: 'Reta y crea eventos', desc: 'Lanza retos a otras alianzas y publica partidas y eventos para tu comunidad.', link: '/partidas' },
+    { n: '05', title: 'Cuida tu espacio', desc: 'Actualiza Mi Espacio, anuncios e identidad pública de tu alianza.', link: '/mi-espacio' },
   ],
   staff: [
-    { n: '01', title: 'Entra al modo Admin', desc: 'Usa Supabase Auth/RLS para operar según tu rol real.', link: '/login?mode=admin' },
+    { n: '01', title: 'Entra al modo Admin', desc: 'Entra con tu cuenta y opera según tu rol real.', link: '/login?mode=admin' },
     { n: '02', title: 'Carga y valida datos', desc: 'Administra jugadores, alianzas, miembros, importaciones y partidas.', link: '/admin' },
     { n: '03', title: 'Modera con trazabilidad', desc: 'Revisa reportes, strikes, sanciones, comité, chat e inbox.', link: '/admin/reportes' },
     { n: '04', title: 'Configura competición', desc: 'Gestiona juegos, ligas, duelos, rankings, reglas y prestigios de plataforma.', link: '/admin/prestigios' },
@@ -291,7 +341,9 @@ const GLOSSARY = [
   { term: 'Mercado', def: 'Directorio público de jugadores para descubrir perfiles, métricas y podios.' },
   { term: 'Mi Espacio', def: 'Panel de personalización pública de una alianza: logo, banner, anuncios y reglas.' },
   { term: 'Expediente', def: 'Historial relevante de un jugador: reportes, strikes, sanciones y antecedentes.' },
-  { term: 'RLS', def: 'Row Level Security de Supabase: autorización directamente en base de datos.' },
+  { term: 'Reto', def: 'Desafío formal entre dos alianzas: una reta, la otra acepta y se crea la partida versus.' },
+  { term: 'Canal de líderes', def: 'Chat del Panel donde los líderes de distintas comunidades hablan y coordinan duelos.' },
+  { term: 'Tactics', def: 'Calculadora y planificador táctico de AllianceHub, con Academia de mecánicas.' },
 ];
 
 export default function FuncionesPage() {
@@ -342,7 +394,7 @@ export default function FuncionesPage() {
               </h1>
               <p className="ah-anim-fade-up" style={{ color: colors.muted, fontSize: 17, lineHeight: 1.7, maxWidth: 740, margin: 0 }}>
                 Una guía pública y viva para entender qué hace cada módulo, quién lo usa y cómo encaja en el ecosistema:
-                partidas, rankings, alianzas, moderación, prestigios, administración y PWA.
+                página de tu comunidad, partidas y eventos, duelos entre alianzas, chats entre líderes, conducta, rankings y Tactics.
               </p>
             </div>
             <div className="ah-novedades-hero-note">
@@ -417,9 +469,11 @@ export default function FuncionesPage() {
                             </li>
                           ))}
                         </ul>
-                        <Link to={m.link} style={{ color: colors.accent, textDecoration: 'none', fontWeight: 900, fontSize: 13 }}>
-                          {m.linkLabel} →
-                        </Link>
+                        {m.link.startsWith('http') ? (
+                          <a href={m.link} target="_blank" rel="noreferrer" style={{ color: colors.accent, textDecoration: 'none', fontWeight: 900, fontSize: 13 }}>{m.linkLabel} →</a>
+                        ) : (
+                          <Link to={m.link} style={{ color: colors.accent, textDecoration: 'none', fontWeight: 900, fontSize: 13 }}>{m.linkLabel} →</Link>
+                        )}
                       </div>
                     )}
                   </article>
@@ -439,7 +493,9 @@ export default function FuncionesPage() {
                     <div style={{ fontSize: 12, fontWeight: 950, color: ROLE_META[activeRole].color, marginBottom: 8 }}>{s.n}</div>
                     <h3 style={{ margin: '0 0 8px', fontSize: 16, color: colors.text }}>{s.title}</h3>
                     <p style={{ margin: '0 0 12px', color: colors.muted, fontSize: 13, lineHeight: 1.6 }}>{s.desc}</p>
-                    {s.link && <Link to={s.link} style={{ color: colors.accent, textDecoration: 'none', fontWeight: 900, fontSize: 12 }}>Abrir →</Link>}
+                    {s.link && (s.link.startsWith('http')
+                      ? <a href={s.link} target="_blank" rel="noreferrer" style={{ color: colors.accent, textDecoration: 'none', fontWeight: 900, fontSize: 12 }}>Abrir →</a>
+                      : <Link to={s.link} style={{ color: colors.accent, textDecoration: 'none', fontWeight: 900, fontSize: 12 }}>Abrir →</Link>)}
                   </div>
                 ))}
               </div>
